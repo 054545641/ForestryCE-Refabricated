@@ -1,34 +1,32 @@
 package forestry.api.core.machines;
 
-import java.util.Optional;
+import forestry.api.core.fluids.FluidIngredient;
+import forestry.api.core.fluids.FluidVolume;
 import net.minecraft.world.Container;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.level.Level;
-import forestry.api.core.fluids.FluidVolume;
+
+import java.util.Optional;
 
 public interface ICarpenterRecipe extends IForestryRecipe {
-	/**
-	 * @return Number of work cycles required to craft the recipe once.
-	 */
+	/** Number of work cycles required to craft the recipe once. */
 	int getPackagingTime();
 
-	/**
-	 * @return the crafting grid recipe. The crafting recipe's getRecipeOutput() is used as the ICarpenterRecipe's output.
-	 */
 	CraftingRecipe getCraftingGridRecipe();
 
-	/**
-	 * @return The required box, or an empty optional when no box is required
-	 * Examples of boxes are the Forestry cartons and crates.
-	 */
+	/** The required box, or an empty optional when no box is required. */
 	Optional<Ingredient> getBox();
 
-	/**
-	 * @return the fluid required for this recipe. return {@link FluidVolume#EMPTY} if there is no required fluid.
-	 */
+	/** A representative stack for display. An unpopulated tag can also have no representative. */
 	FluidVolume getInputFluid();
+
+	/** Only {@link FluidIngredient#EMPTY} denotes a recipe that requires no fluid. */
+	default FluidIngredient getFluidIngredient() {
+		FluidVolume input = getInputFluid();
+		return input.isEmpty() ? FluidIngredient.EMPTY : FluidIngredient.of(input);
+	}
 
 	boolean matches(FluidVolume fluid, ItemStack boxStack, Container craftingInventory, Level level);
 }

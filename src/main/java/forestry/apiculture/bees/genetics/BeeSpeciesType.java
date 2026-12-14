@@ -4,6 +4,7 @@ import com.google.common.collect.ImmutableMap;
 import com.mojang.authlib.GameProfile;
 import com.mojang.serialization.Codec;
 import forestry.api.IForestryApi;
+import forestry.api.apiculture.ForestryBeeEffects;
 import forestry.api.apiculture.IActivityType;
 import forestry.api.apiculture.IApiaristTracker;
 import forestry.api.apiculture.IBeeJubilance;
@@ -63,6 +64,13 @@ public class BeeSpeciesType extends SpeciesType<IBeeSpecies, IBee> implements IB
 	@Override
 	public IBeeEffect getBeeEffect(Identifier id) {
 		return getMapValue(this.beeEffects.get(), id, "bee effect");
+	}
+
+	@Override
+	public IBeeEffect getBeeEffectOrDefault(Identifier id) {
+		var effects = this.beeEffects.get();
+		var effect = effects.get(id);
+		return effect != null ? effect : getMapValue(effects, ForestryBeeEffects.NONE, "bee effect");
 	}
 
 	public void setBeeEffects(ImmutableMap<Identifier, IBeeEffect> beeEffects) {

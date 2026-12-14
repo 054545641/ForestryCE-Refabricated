@@ -1,9 +1,10 @@
 package forestry.core.engine.genetics.mutations;
 
+import com.mojang.datafixers.util.Pair;
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.DataResult;
 import com.mojang.serialization.MapCodec;
-import com.mojang.serialization.codecs.RecordCodecBuilder;
 import forestry.api.core.climate.IClimateProvider;
-import forestry.api.core.ClimateCodecs;
 import forestry.api.core.TemperatureType;
 import forestry.api.core.genetics.ClimateHelper;
 import forestry.api.core.genetics.IGenome;
@@ -17,13 +18,16 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.world.level.Level;
 
 public class MutationConditionTemperature implements IMutationCondition {
-	public static final MapCodec<MutationConditionTemperature> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
-		ClimateCodecs.TEMPERATURE.fieldOf("min").forGetter(MutationConditionTemperature::getMin),
-		ClimateCodecs.TEMPERATURE.fieldOf("max").forGetter(MutationConditionTemperature::getMax)
-	).apply(instance, MutationConditionTemperature::new));
+	private static final String INVALID_RANGE = "Temperature min must not exceed max";
+	public static final MapCodec<MutationConditionTemperature> CODEC = Codec.mapPair(
+		TemperatureType.CODEC.fieldOf("min"), TemperatureType.CODEC.fieldOf("max")
+	).validate(bounds -> bounds.getFirst().compareTo(bounds.getSecond()) > 0
+		? DataResult.error(() -> INVALID_RANGE + ": " + bounds) : DataResult.success(bounds))
+		.xmap(bounds -> new MutationConditionTemperature(bounds.getFirst(), bounds.getSecond()),
+			condition -> Pair.of(condition.getMin(), condition.getMax()));
 	public static final StreamCodec<RegistryFriendlyByteBuf, MutationConditionTemperature> STREAM_CODEC = StreamCodec.composite(
-		ClimateCodecs.TEMPERATURE_STREAM, MutationConditionTemperature::getMin,
-		ClimateCodecs.TEMPERATURE_STREAM, MutationConditionTemperature::getMax,
+		TemperatureType.STREAM_CODEC, MutationConditionTemperature::getMin,
+		TemperatureType.STREAM_CODEC, MutationConditionTemperature::getMax,
 		MutationConditionTemperature::new
 	);
 	public static final MutationConditionType<MutationConditionTemperature> TYPE = new MutationConditionType<>(CODEC, STREAM_CODEC);
@@ -32,6 +36,7 @@ public class MutationConditionTemperature implements IMutationCondition {
 	private final TemperatureType maxTemperature;
 
 	public MutationConditionTemperature(TemperatureType minTemperature, TemperatureType maxTemperature) {
+		if (minTemperature.compareTo(maxTemperature) > 0) throw new IllegalArgumentException(INVALID_RANGE);
 		this.minTemperature = minTemperature;
 		this.maxTemperature = maxTemperature;
 	}

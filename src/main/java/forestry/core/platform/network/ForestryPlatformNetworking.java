@@ -1,18 +1,39 @@
 package forestry.core.platform.network;
 
-import forestry.core.platform.config.ForestryConfig;
 import forestry.core.platform.data.*;
 import forestry.core.platform.network.packets.*;
 import forestry.core.platform.util.NetworkUtil;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
+import net.fabricmc.fabric.api.networking.v1.ServerConfigurationConnectionEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerConfigurationNetworking;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 
 public final class ForestryPlatformNetworking {
     private ForestryPlatformNetworking() {}
+
+    // Fabric synchronizes recipes separately from our snapshot. Negotiate before either is sent.
+    public record RecipeProtocol() implements CustomPacketPayload {
+        public static final Type<RecipeProtocol> TYPE = new Type<>(forestry.api.ForestryConstants.forestry("recipe_sync_v3"));
+        public static final String MISMATCH = "Incompatible Forestry recipe protocol. Install the same Forestry build on both sides.";
+        @Override public Type<RecipeProtocol> type() { return TYPE; }
+    }
+
     public static void initialize() {
         NetworkUtil.initialize();
+        PayloadTypeRegistry.clientboundConfiguration().register(RecipeProtocol.TYPE, StreamCodec.unit(new RecipeProtocol()));
+        ServerConfigurationConnectionEvents.CONFIGURE.register((handler, server) -> {
+            if (!ServerConfigurationNetworking.canSend(handler, RecipeProtocol.TYPE)) {
+                handler.disconnect(Component.literal(RecipeProtocol.MISMATCH));
+                return;
+            }
+            ServerConfigurationNetworking.send(handler, new RecipeProtocol());
+        });
         PacketRegistry.INSTANCE.clientbound(PacketRefractoryWax.TYPE, PacketRefractoryWax::encode, PacketRefractoryWax::decode, PacketRefractoryWax::handle);
         PacketRegistry.INSTANCE.clientbound(PacketItemStackDisplay.TYPE, PacketItemStackDisplay::encode, PacketItemStackDisplay::decode, PacketItemStackDisplay::handle);
         PacketRegistry.INSTANCE.serverbound(PacketGuiSelectRequest.TYPE, PacketGuiSelectRequest::encode, PacketGuiSelectRequest::decode, PacketGuiSelectRequest::handle);
@@ -37,6 +58,6 @@ public final class ForestryPlatformNetworking {
     public static void synchronize(MinecraftServer server, ServerPlayer player) {
         var snapshot = ForestryDataMapRuntime.snapshot(server);
         var genetics = ((net.fabricmc.fabric.api.resource.v1.DataResourceStore) server).getOrThrow(GeneticDataLoader.KEY);
-        NetworkUtil.sendToPlayer(new PacketPlatformSnapshot(snapshot.revision(), DataMapSync.encode(snapshot, server.registryAccess()), ForestryConfig.serverSnapshot(), genetics.wire()), player);
+        NetworkUtil.sendToPlayer(PacketPlatformSnapshot.create(snapshot, genetics, server.registryAccess()), player);
     }
 }

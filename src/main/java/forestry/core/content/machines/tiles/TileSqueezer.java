@@ -16,13 +16,13 @@ import forestry.core.platform.config.Constants;
 import forestry.core.platform.fluids.StandardTank;
 import forestry.core.platform.fluids.TankManager;
 import forestry.core.platform.inventory.InventoryAdapter;
-import forestry.core.platform.inventory.wrappers.InventoryMapper;
+import forestry.core.platform.recipes.RecipeManagers;
 import forestry.core.platform.render.TankRenderInfo;
 import forestry.core.platform.tile.ILiquidTankTile;
 import forestry.core.platform.tile.TilePowered;
-import forestry.core.platform.util.InventoryUtil;
 import forestry.core.platform.util.RecipeUtils;
 import forestry.core.content.machines.blocks.BlockFactoryPlain;
+import forestry.core.content.machines.features.FactoryRecipeTypes;
 import forestry.core.content.machines.features.FactoryTiles;
 import forestry.core.content.machines.gui.ContainerSqueezer;
 import forestry.core.content.machines.inventory.InventorySqueezer;
@@ -32,12 +32,12 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.resources.Identifier;
-import net.minecraft.world.Container;
 import net.minecraft.world.WorldlyContainer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import forestry.api.core.fluids.FluidVolume;
@@ -45,7 +45,6 @@ import net.fabricmc.fabric.api.transfer.v1.storage.SlottedStorage;
 import net.fabricmc.fabric.api.transfer.v1.fluid.FluidVariant;
 
 import javax.annotation.Nullable;
-import java.util.List;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 import forestry.core.platform.util.ValueIOUtil;
@@ -61,12 +60,19 @@ public class TileSqueezer extends TilePowered implements ISocketable, WorldlyCon
 	private final StandardTank productTank;
 	private final InventorySqueezer inventory;
 	@Nullable
-	private ISqueezerRecipe currentRecipe;
-	@Override protected Object captureProcessingState() { return this.currentRecipe; }
-	@Override protected void restoreProcessingState(Object state) { this.currentRecipe = (ISqueezerRecipe) state; }
+	private RecipeHolder<? extends ISqueezerRecipe> currentRecipe;
+	private int recipeRevision = -1;
+	private record ProcessingState(RecipeHolder<? extends ISqueezerRecipe> recipe, int revision) {}
+	@Override protected Object captureProcessingState() { return new ProcessingState(this.currentRecipe, this.recipeRevision); }
+	@Override protected void restoreProcessingState(Object state) {
+		var previous = (ProcessingState) state;
+		this.currentRecipe = previous.recipe();
+		this.recipeRevision = previous.revision();
+	}
 
 	public TileSqueezer(BlockPos pos, BlockState state) {
-		super(FactoryTiles.SQUEEZER.tileType(), pos, state, 1100, Constants.MACHINE_MAX_ENERGY);
+		super(FactoryTiles.SQUEEZER.tileType(), pos, state, 1100, Constants.MACHINE_MAX_ENERGY,
+			FactoryRecipeTypes.SQUEEZER.type(), FactoryRecipeTypes.SQUEEZER_CONTAINER.type());
 		this.inventory = new InventorySqueezer(this);
 		setInternalInventory(this.inventory);
 		this.productTank = new StandardTank(Constants.PROCESSOR_TANK_CAPACITY, false, true);
@@ -91,6 +97,7 @@ public class TileSqueezer extends TilePowered implements ISocketable, WorldlyCon
 		CompoundTag compoundNBT = ValueIOUtil.toTag(input);
 		HolderLookup.Provider registries = input.lookup();
 		super.loadAdditional(input);
+		this.currentRecipe = null;
 		this.tankManager.read(compoundNBT, registries);
 		this.sockets.read(compoundNBT, registries);
 
@@ -101,6 +108,7 @@ public class TileSqueezer extends TilePowered implements ISocketable, WorldlyCon
 				loadMachineUpgrade(chipset);
 			}
 		}
+		recoverLegacyWork();
 	}
 
 	@Override
@@ -157,70 +165,47 @@ public class TileSqueezer extends TilePowered implements ISocketable, WorldlyCon
 
 	@Override
 	public boolean workCycle() {
-		if (this.currentRecipe == null) return false;
+		if (this.currentRecipe == null || this.recipeRevision != RecipeManagers.getRecipeReloads()) return false;
+		ISqueezerRecipe recipe = this.currentRecipe.value();
+		var product = recipe.getFluidOutput();
+		// A dynamic product can disappear after the readiness check. An empty random roll is valid.
+		if (recipe.getInputs().isEmpty() || product.createFluidVolume().isEmpty()) return false;
 		try (var tx = beginWorkTransaction()) {
-			if (!this.inventory.removeResources(this.currentRecipe.getInputs())) return false;
+			if (!this.inventory.removeResources(recipe.getInputs())) return false;
 			var random = workRandom();
-			FluidVolume fluid = this.currentRecipe.getFluidOutput().createRandomFluidVolume(random);
+			FluidVolume fluid = product.createRandomFluidVolume(random);
 			if (!fluid.isEmpty() && this.productTank.insertInternal(fluid.variant(), fluid.getAmount(), tx) != fluid.getAmount()) return false;
 			float roll = random.nextFloat();
-			if (!this.currentRecipe.getRemnants().isEmpty() && roll < this.currentRecipe.getRemnantsChance() * this.outputMultiplier
-				&& !this.inventory.addRemnant(this.currentRecipe.getRemnants().copy(), true)) return false;
+			if (!recipe.getRemnants().isEmpty() && roll < recipe.getRemnantsChance() * this.outputMultiplier
+				&& !this.inventory.addRemnant(recipe.getRemnants().copy(), true)) return false;
 			tx.commit();
 			return true;
 		}
 	}
 
-	private boolean checkRecipe() {
-		ISqueezerRecipe matchingRecipe = null;
-
-		if (this.inventory.hasResources()) {
-			List<ItemStack> resources = this.inventory.getResources();
-
-			boolean containsSets = false;
-
-			if (this.currentRecipe != null) {
-				Container inventory = new InventoryMapper(this, InventorySqueezer.SLOT_RESOURCE_1, InventorySqueezer.SLOTS_RESOURCE_COUNT);
-				containsSets = InventoryUtil.consumeIngredients(inventory, this.currentRecipe.getInputs(), null, false, false, false);
-			}
-
-			if (this.currentRecipe != null && containsSets) {
-				matchingRecipe = this.currentRecipe;
-			} else {
-				matchingRecipe = RecipeUtils.getSqueezerRecipe(RecipeUtils.getRecipeMap(getLevel()), resources);
-			}
-
-			if (matchingRecipe == null) {
-				for (ItemStack resource : resources) {
-					if (matchingRecipe == null) {
-						matchingRecipe = RecipeUtils.getSqueezerContainerRecipe(RecipeUtils.getRecipeMap(getLevel()), resource);
-					}
-				}
-			}
-
-			// A dynamic output (e.g. an addon tag product no loaded mod fills) resolves to an empty representative
-			// stack; refuse the recipe rather than consuming the input for no fluid.
-			if (matchingRecipe != null && matchingRecipe.getFluidOutput().createFluidVolume().isEmpty()) {
-				matchingRecipe = null;
-			}
+	private FluidVolume checkRecipe() {
+		int revision = RecipeManagers.getRecipeReloads();
+		// A dynamic representative may disappear without a recipe reload.
+		var holder = this.inventory.hasResources()
+			? RecipeUtils.getSqueezerWorkRecipeHolder(RecipeUtils.getRecipeMap(getLevel()), paidRecipe(), this.inventory.getResources())
+			: null;
+		FluidVolume representative = holder == null || holder.value().getInputs().isEmpty()
+			? FluidVolume.EMPTY : holder.value().getFluidOutput().createFluidVolume();
+		if (representative.isEmpty()) {
+			canResumeWork();
+			holder = null;
+		} else if (this.currentRecipe != holder || this.recipeRevision != revision) {
+			int recipeTime = holder.value().getProcessingTime();
+			if (!configureWork(holder, recipeTime, STEPS_PER_RECIPE_TIME, ENERGY_PER_RECIPE_TIME)) holder = null;
 		}
-
-		if (this.currentRecipe != matchingRecipe) {
-			this.currentRecipe = matchingRecipe;
-
-			if (this.currentRecipe != null) {
-				int recipeTime = this.currentRecipe.getProcessingTime();
-				configureWork(this.currentRecipe.getId().toString(), recipeTime * STEPS_PER_RECIPE_TIME, recipeTime * ENERGY_PER_RECIPE_TIME);
-			}
-		}
-
-		getErrorLogic().setCondition(this.currentRecipe == null, ForestryError.NO_RECIPE);
-		return this.currentRecipe != null;
+		this.currentRecipe = holder;
+		this.recipeRevision = revision;
+		return representative;
 	}
 
 	@Override
 	public boolean hasWork() {
-		checkRecipe();
+		FluidVolume resultFluid = checkRecipe();
 
 		boolean hasResources = this.inventory.hasResources();
 		boolean hasRecipe = true;
@@ -230,20 +215,20 @@ public class TileSqueezer extends TilePowered implements ISocketable, WorldlyCon
 		if (hasResources) {
 			hasRecipe = this.currentRecipe != null;
 			if (hasRecipe) {
+				ISqueezerRecipe recipe = this.currentRecipe.value();
 				// Reserve worst-case space: createFluidVolume() is the MAX amount this product can emit, so the machine
 				// only starts if the tank can hold it, even if a given cycle later produces less.
-				FluidVolume resultFluid = this.currentRecipe.getFluidOutput().createFluidVolume();
 				canFill = FluidHelper.simulateFill(this.productTank.internal(), resultFluid) == resultFluid.getAmount();
 
-				if (!this.currentRecipe.getRemnants().isEmpty()) {
-					canAdd = this.inventory.addRemnant(this.currentRecipe.getRemnants(), false);
+				if (!recipe.getRemnants().isEmpty()) {
+					canAdd = this.inventory.addRemnant(recipe.getRemnants(), false);
 				}
 			}
 		}
 
 		IErrorLogic errorLogic = getErrorLogic();
 		errorLogic.setCondition(!hasResources, ForestryError.NO_RESOURCE);
-		errorLogic.setCondition(!hasRecipe, ForestryError.NO_RECIPE);
+		errorLogic.setCondition(hasResources ? !hasRecipe : !hasResolvableWork(), ForestryError.NO_RECIPE);
 		errorLogic.setCondition(!canFill, ForestryError.NO_SPACE_TANK);
 		errorLogic.setCondition(!canAdd, ForestryError.NO_SPACE_INVENTORY);
 

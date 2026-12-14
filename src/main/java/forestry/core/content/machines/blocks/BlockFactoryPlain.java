@@ -13,9 +13,16 @@ import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
+import java.util.Map;
+
 public class BlockFactoryPlain extends BlockBase<BlockTypeFactoryPlain> {
 	public static final IntegerProperty TANK_PRODUCT_LEVEL = IntegerProperty.create("tank_product_fill_level", 0, 4);
 	public static final IntegerProperty TANK_RESOURCE_LEVEL = IntegerProperty.create("tank_resource_fill_level", 0, 4);
+	private static final Map<Direction.Axis, VoxelShape> SHAPES = Shapes.rotateHorizontalAxis(Shapes.or(
+		Block.box(0, 0, 0, 16, 16, 4),
+		Block.box(2, 2, 4, 14, 14, 12),
+		Block.box(0, 0, 12, 16, 16, 16)
+	));
 
 	// createBlockStateDefinition runs from within the Block constructor, before BlockBase has assigned
 	// this.blockType, so the type is smuggled in through this thread-local instead
@@ -51,26 +58,9 @@ public class BlockFactoryPlain extends BlockBase<BlockTypeFactoryPlain> {
 
 	@Override
 	public VoxelShape getShape(BlockState state, BlockGetter reader, BlockPos pos, CollisionContext context) {
-		switch (this.blockType) {
-			case FABRICATOR, SMELTER -> {
-				return Shapes.block();
-			}
-			default -> {
-				if (state.getValue(BlockBase.FACING) == Direction.SOUTH || state.getValue(BlockBase.FACING) == Direction.NORTH) {
-					return Shapes.or(
-						Block.box(0, 0, 0, 16, 16, 4),
-						Block.box(2, 2, 4, 14, 14, 12),
-						Block.box(0, 0, 12, 16, 16, 16)
-					);
-				} else {
-					return Shapes.or(
-						Block.box(0, 0, 0, 4, 16, 16),
-						Block.box(4, 2, 2, 12, 14, 14),
-						Block.box(12, 0, 0, 16, 16, 16)
-					);
-				}
-			}
-		}
+		return this.blockType == BlockTypeFactoryPlain.FABRICATOR
+			? Shapes.block()
+			: SHAPES.get(state.getValue(FACING).getAxis());
 	}
 
 	public static BlockFactoryPlain create(Properties properties, BlockTypeFactoryPlain type) {

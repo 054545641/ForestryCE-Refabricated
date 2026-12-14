@@ -1,7 +1,12 @@
 package forestry.core.platform.client;
 
 import forestry.core.platform.network.PacketRegistry;
+import forestry.core.platform.network.ForestryPlatformNetworking.RecipeProtocol;
 import forestry.core.platform.util.NetworkUtil;
+import net.fabricmc.fabric.api.client.networking.v1.ClientConfigurationConnectionEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientConfigurationNetworking;
+import net.fabricmc.fabric.api.client.networking.v1.ServerboundPlayChannelEvents;
+import net.minecraft.network.chat.Component;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import forestry.core.engine.genetics.root.BreedingTrackerManager;
@@ -13,8 +18,17 @@ public final class ForestryClientNetworking {
     private static final java.util.concurrent.atomic.AtomicReference<net.minecraft.network.Connection> ACTIVE = new java.util.concurrent.atomic.AtomicReference<>();
     private static final java.util.concurrent.atomic.AtomicBoolean CLEANUP_PENDING = new java.util.concurrent.atomic.AtomicBoolean();
     private static net.minecraft.client.multiplayer.ClientLevel previousLevel;
+    private static volatile boolean recipeProtocolReceived;
     private ForestryClientNetworking() {}
     public static void initialize() {
+        ClientConfigurationConnectionEvents.INIT.register((connection, client) -> recipeProtocolReceived = false);
+        ClientConfigurationNetworking.registerGlobalReceiver(RecipeProtocol.TYPE, (payload, context) -> recipeProtocolReceived = true);
+        ServerboundPlayChannelEvents.REGISTER.register((connection, sender, client, channels) -> {
+            // Only require the marker on a server that actually advertises Forestry channels.
+            if (!recipeProtocolReceived && channels.stream().anyMatch(id -> id.getNamespace().equals("forestry"))) {
+                sender.disconnect(Component.literal(RecipeProtocol.MISMATCH));
+            }
+        });
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLevelEvents.AFTER_CLIENT_LEVEL_CHANGE.register((client, level) -> {
             if (previousLevel != null && previousLevel != level) forestry.core.platform.multiblock.MultiblockEventHandler.clear(previousLevel);
             previousLevel = level;

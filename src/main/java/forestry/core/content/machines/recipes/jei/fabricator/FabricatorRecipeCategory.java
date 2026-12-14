@@ -2,7 +2,6 @@ package forestry.core.content.machines.recipes.jei.fabricator;
 
 import forestry.api.ForestryConstants;
 import forestry.api.core.machines.IFabricatorRecipe;
-import forestry.api.core.machines.IFabricatorSmeltingRecipe;
 import forestry.core.platform.config.Constants;
 import forestry.core.platform.recipes.jei.ForestryRecipeCategory;
 import forestry.core.platform.recipes.jei.ForestryRecipeType;
@@ -25,12 +24,10 @@ import mezz.jei.api.recipe.types.IRecipeType;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.crafting.ShapedRecipe;
-import net.minecraft.world.level.material.Fluid;
 import forestry.api.core.fluids.FluidVolume;
 
 import javax.annotation.Nullable;
-import java.util.*;
+import java.util.List;
 
 public class FabricatorRecipeCategory extends ForestryRecipeCategory<IFabricatorRecipe> {
 	private final static Identifier guiTexture = ForestryConstants.forestry(Constants.TEXTURE_PATH_GUI + "/thermionic_fabricator.png");
@@ -47,21 +44,6 @@ public class FabricatorRecipeCategory extends ForestryRecipeCategory<IFabricator
 		this.craftingGridHelper = guiHelper.createCraftingGridHelper();
 	}
 
-	private static Map<Fluid, List<IFabricatorSmeltingRecipe>> getSmeltingInputs() {
-		Map<Fluid, List<IFabricatorSmeltingRecipe>> smeltingInputs = new HashMap<>();
-		RecipeUtils.getRecipes(RecipeUtils.getRecipeMap(), FactoryRecipeTypes.FABRICATOR_SMELTING)
-			.forEach(smelting -> {
-				Fluid fluid = smelting.getResultFluid().getFluid();
-				if (!smeltingInputs.containsKey(fluid)) {
-					smeltingInputs.put(fluid, new ArrayList<>());
-				}
-
-				smeltingInputs.get(fluid).add(smelting);
-			});
-
-		return smeltingInputs;
-	}
-
 	@Override
 	public IRecipeType<IFabricatorRecipe> getRecipeType() {
 		return ForestryRecipeType.FABRICATOR;
@@ -74,24 +56,24 @@ public class FabricatorRecipeCategory extends ForestryRecipeCategory<IFabricator
 
 	@Override
 	public void setRecipe(IRecipeLayoutBuilder builder, IFabricatorRecipe recipe, IFocusGroup focuses) {
-		FluidVolume recipeLiquid = recipe.getResultFluid();
-		Fluid recipeFluid = recipeLiquid.getFluid();
-		List<IFabricatorSmeltingRecipe> smeltingRecipes = getSmeltingInputs().getOrDefault(recipeFluid, List.of());
-		List<ItemStack> smeltingInput = smeltingRecipes.stream()
-			.flatMap(s -> JeiUtil.ingredientStacks(s.getInput()).stream())
+		var ingredient = recipe.getFluidIngredient();
+		List<ItemStack> smeltingInput = RecipeUtils.getRecipes(RecipeUtils.getRecipeMap(), FactoryRecipeTypes.FABRICATOR_SMELTING)
+			.filter(smelting -> ingredient.matchesVariant(smelting.getResultFluid()))
+			.flatMap(smelting -> JeiUtil.ingredientStacks(smelting.getInput()).stream())
 			.toList();
 
-		builder.addSlot(RecipeIngredientRole.INPUT, 6, 32)
-			.setFluidRenderer(forestry.api.core.fluids.FluidUnits.fromMilliBuckets(2000), false, 16, 16)
-			.add(recipeLiquid.getFluid(), recipeLiquid.getAmount(), recipeLiquid.variant().getComponentsPatch());
+		var tankSlot = builder.addSlot(RecipeIngredientRole.INPUT, 6, 32)
+			.setFluidRenderer(forestry.api.core.fluids.FluidUnits.fromMilliBuckets(2000), false, 16, 16);
+		for (FluidVolume fluid : ingredient.candidates()) {
+			tankSlot.add(fluid.getFluid(), fluid.amount(), fluid.variant().getComponentsPatch());
+		}
 
-		ShapedRecipe craftingGridRecipe = recipe.getCraftingGridRecipe();
+		var craftingGridRecipe = recipe.getCraftingRecipe();
 		List<IRecipeSlotBuilder> craftingSlots = JeiUtil.layoutSlotGrid(builder, RecipeIngredientRole.INPUT, 3, 3, 47, 1, 18);
 		JeiUtil.setCraftingItems(craftingSlots, craftingGridRecipe, this.craftingGridHelper);
 
 		// Smelting alternatives are shown separately from the nine ghost inputs.
-		builder.addSlot(RecipeIngredientRole.CRAFTING_STATION, 6, 5)
-			.addItemStacks(smeltingInput);
+		if (!smeltingInput.isEmpty()) builder.addSlot(RecipeIngredientRole.CRAFTING_STATION, 6, 5).addItemStacks(smeltingInput);
 
 		recipe.getPlan().ifPresent(plan -> builder.addSlot(RecipeIngredientRole.CRAFTING_STATION, 119, 1)
 			.add(VanillaTypes.ITEM_STACK, plan));

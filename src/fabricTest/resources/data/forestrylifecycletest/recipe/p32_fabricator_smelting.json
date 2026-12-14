@@ -1,0 +1,9 @@
+{
+  "type": "forestry:fabricator_smelting",
+  "ingredient": "minecraft:prismarine_crystals",
+  "result_fluid": {
+    "id": "forestry:short_mead",
+    "amount": 100
+  },
+  "melting_point": 100
+}

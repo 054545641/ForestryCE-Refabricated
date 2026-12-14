@@ -1,0 +1,215 @@
+[
+  {
+    "recipe": {
+      "type": "forestry:still", "processing_steps": 2,
+      "fluid_ingredient": {"schema": 2, "unit": "droplet", "amount": 4050, "ingredient": {"fluid": "minecraft:water"}},
+      "result_fluid": {"id": "minecraft:lava", "amount": 50}
+    },
+    "aliases": [
+      {"old": "input", "current": "fluid_ingredient", "value": {"id": "minecraft:water", "amount": 50, "components": {}},
+       "conflict": {"schema": 2, "unit": "droplet", "amount": 4051, "ingredient": {"fluid": "minecraft:water"}}},
+      {"old": "output", "current": "result_fluid", "value": {"schema": 2, "unit": "droplet", "id": "minecraft:lava", "amount": 4050},
+       "conflict": {"id": "minecraft:water", "amount": 50}},
+      {"old": "time", "current": "processing_steps", "value": 2, "conflict": 3, "minimum": 1}
+    ],
+    "cases": [
+      {"set": {"result_fluid": {"id": null, "amount": 50}}, "error": "id"},
+      {"remove": ["result_fluid"], "set": {"output": {"id": null, "amount": 50}}, "error": "id"},
+      {"set": {"fluid_ingredient": {"ingredient": {}}}, "error": "ingredient"},
+      {"set": {"fluid_ingredient": {"ingredient": {"fluid": "minecraft:water", "tag": "minecraft:water"}}}, "error": "ingredient"},
+      {"set": {"fluid_ingredient": {"ingredient": {"fluid": "minecraft:water", "tag": null}}}, "error": "tag"},
+      {"set": {"fluid_ingredient": {"ingredient": {"tag": "minecraft:water", "fluid": null}}}, "error": "fluid"},
+      {"set": {"fluid_ingredient": {"ingredient": {"fluid": "minecraft:water", "components": null}}}, "error": "components"},
+      {"set": {"input": {"id": "minecraft:water", "amount": 50, "components": null}}, "remove": ["fluid_ingredient"], "error": "components"},
+      {"set": {"result_fluid": {"id": "minecraft:lava", "amount": 50, "components": null}}, "error": "components"}
+    ]
+  },
+  {
+    "recipe": {
+      "type": "forestry:fermenter", "fermentation_value": 2, "result_amount_multiplier": 1,
+      "ingredient": "minecraft:apple", "fluid_ingredient": {"ingredient": {"fluid": "minecraft:water"}},
+      "result_fluid": "forestry:biomass"
+    },
+    "aliases": [
+      {"old": "fluidResource", "current": "fluid_ingredient", "value": {"id": "minecraft:water", "amount": 1000},
+       "conflict": {"ingredient": {"fluid": "minecraft:water"}, "amount": 999}},
+      {"old": "resource", "current": "ingredient", "value": "apple", "conflict": "minecraft:stone"},
+      {"old": "modifier", "current": "result_amount_multiplier", "value": 1.0, "conflict": 1.5},
+      {"old": "output", "current": "result_fluid", "value": "forestry:biomass", "conflict": "minecraft:water"},
+      {"old": "fermentationValue", "current": "fermentation_value", "value": 2, "conflict": 3, "minimum": 1}
+    ],
+    "cases": [
+      {"remove": ["ingredient"]}
+    ]
+  },
+  {
+    "recipe": {
+      "type": "forestry:hygroregulator", "retain_time": 5, "temperature_steps": 1, "humidity_steps": 1,
+      "input_fluid": {"schema": 2, "unit": "droplet", "ingredient": {"fluid": "minecraft:water"}}
+    },
+    "aliases": [
+      {"old": "liquid", "current": "input_fluid", "value": {"schema": 2, "unit": "droplet", "id": "minecraft:water", "amount": 81000},
+       "conflict": {"ingredient": {"tag": "minecraft:water"}}},
+      {"old": "time", "current": "retain_time", "value": 5, "conflict": 6, "minimum": 0}
+    ],
+    "cases": [
+      {"set": {"humidity_steps": -128, "temperature_steps": 127}},
+      {"set": {"humidity_steps": 127, "temperature_steps": -128}},
+      {"set": {"humidity_steps": 128}, "error": "humidity_steps"},
+      {"set": {"temperature_steps": -129}, "error": "temperature_steps"},
+      {"set": {"humidity_steps": -0.5}, "error": "humidity_steps"},
+      {"set": {"temperature_steps": 1.5}, "error": "temperature_steps"},
+      {"set": {"humidity_steps": 4294967297}, "error": "humidity_steps"},
+      {"set": {"temperature_steps": null}, "error": "temperature_steps"}
+    ]
+  },
+  {
+    "recipe": {
+      "type": "forestry:carpenter", "processing_steps": 2,
+      "fluid_ingredient": {"amount": 50, "ingredient": {"fluid": "minecraft:water", "components": {"minecraft:custom_data": {"id": "test:marker", "count": 1}}}},
+      "recipe": {"type": "minecraft:crafting_shapeless", "ingredients": ["minecraft:apple"], "result": {"id": "minecraft:stone"}}
+    },
+    "aliases": [
+      {"old": "liquid", "current": "fluid_ingredient",
+       "value": {"schema": 2, "unit": "droplet", "id": "minecraft:water", "amount": 4050, "components": {"minecraft:custom_data": {"id": "test:marker", "count": 1}}},
+       "conflict": {"amount": 50, "ingredient": {"fluid": "minecraft:water", "components": {"minecraft:custom_data": {"id": "test:marker"}}}}},
+      {"old": "time", "current": "processing_steps", "value": 2, "conflict": 3, "minimum": 1}
+    ],
+    "cases": [
+      {"remove": ["processing_steps"], "set": {"time": 2, "recipe": {"pattern": null, "ingredients": ["minecraft:apple"], "result": {"id": "minecraft:stick"}}}, "grid_type": "minecraft:crafting_shapeless"},
+      {"remove": ["fluid_ingredient"], "set": {"liquid": {}, "box": []}},
+      {"remove": ["fluid_ingredient"]},
+      {"set": {"box": null}, "error": "box"},
+      {"set": {"time": 2, "result": null}, "error": "result"},
+      {"set": {"time": 2, "recipe": {"type": null, "ingredients": ["minecraft:apple"], "result": {"id": "minecraft:stone"}}}, "error": "type"},
+      {"set": {"recipe": {"type": "crafting_shaped", "pattern": ["AA"], "key": {"A": "minecraft:apple"}, "result": {"id": "minecraft:stick"}}},
+       "grid_type": "minecraft:crafting_shaped"},
+      {"set": {"recipe": {"type": "crafting_shapeless", "ingredients": ["minecraft:apple"], "result": {"id": "minecraft:stone"}}},
+       "grid_type": "minecraft:crafting_shapeless"},
+      {"set": {"recipe": {"type": "example:crafting_shaped", "pattern": ["AA"], "key": {"A": "minecraft:apple"}, "result": {"id": "minecraft:stick"}}},
+       "error": "type"}
+    ]
+  },
+  {
+    "recipe": {
+      "type": "forestry:fabricator", "fluid_ingredient": {"amount": 50, "ingredient": {"fluid": "minecraft:water", "components": {}}},
+      "recipe": {"type": "minecraft:crafting_shapeless", "ingredients": ["minecraft:apple"], "result": {"id": "minecraft:stone"}}
+    },
+    "aliases": [
+      {"old": "molten", "current": "fluid_ingredient", "value": {"id": "minecraft:water", "schema": 1, "unit": "mB", "amount": 50},
+       "conflict": {"ingredient": {"fluid": "minecraft:lava"}, "amount": 50}}
+    ],
+    "cases": [
+      {"set": {"plan": []}},
+      {"set": {"plan": null}, "error": "plan"},
+      {"set": {"molten": {"id": "minecraft:water", "amount": 50},
+               "recipe": {"type": null, "ingredients": ["minecraft:apple"], "result": {"id": "minecraft:stone"}}}, "error": "type"},
+      {"set": {"recipe": {"type": "crafting_shapeless", "ingredients": ["minecraft:apple"], "result": {"id": "minecraft:stone"}}},
+       "grid_type": "minecraft:crafting_shapeless"}
+    ]
+  },
+  {
+    "recipe": {
+      "type": "forestry:fabricator_smelting", "melting_point": 100, "ingredient": "minecraft:sand",
+      "result_fluid": {"id": "forestry:liquid_glass", "schema": 2, "unit": "droplet", "amount": 4050}
+    },
+    "aliases": [
+      {"old": "product", "current": "result_fluid", "value": {"id": "forestry:liquid_glass", "amount": 50},
+       "conflict": {"id": "forestry:liquid_glass", "amount": 51}},
+      {"old": "resource", "current": "ingredient", "value": "minecraft:sand", "conflict": "minecraft:stone"},
+      {"old": "melting", "current": "melting_point", "value": 100, "conflict": 200, "minimum": 1}
+    ]
+  },
+  {
+    "recipe": {
+      "type": "forestry:squeezer", "processing_steps": 2, "ingredients": ["minecraft:apple"],
+      "fluid_product": {"type": "forestry:fluid", "stack": {"id": "minecraft:water", "amount": 50}},
+      "remnants": {"id": "minecraft:stick"}, "remnants_chance": 0.25
+    },
+    "aliases": [
+      {"old": "output", "current": "fluid_product", "value": {"stack": {"id": "minecraft:water", "amount": 4050, "schema": 2, "unit": "droplet"}},
+       "conflict": {"stack": {"id": "minecraft:water", "amount": 51}}},
+      {"old": "remnant", "current": "remnants", "value": {"id": "minecraft:stick", "count": 1}, "conflict": {"id": "minecraft:stick", "count": 2}},
+      {"old": "resources", "current": "ingredients", "value": ["apple"], "conflict": ["minecraft:stone"]},
+      {"old": "time", "current": "processing_steps", "value": 2, "conflict": 3, "minimum": 1},
+      {"old": "chance", "current": "remnants_chance", "value": 0.25, "conflict": 0.75}
+    ],
+    "cases": [
+      {"set": {"fluid_product": {"stack": {"id": null, "amount": 50}}}, "error": "id"},
+      {"set": {"remnants": {}}},
+      {"remove": ["remnants"], "set": {"remnant": {}}},
+      {"set": {"fluid_product": {"type": null, "stack": {"id": "minecraft:water", "amount": 50}}}, "error": "type"},
+      {"remove": ["fluid_product"], "set": {"output": {"type": null, "stack": {"id": "minecraft:water", "amount": 50}}}, "error": "type"}
+    ]
+  },
+  {
+    "recipe": {
+      "type": "forestry:squeezer_container", "processing_steps": 2, "empty_container": {"id": "minecraft:bucket", "count": 1},
+      "remnants": {"id": "minecraft:stick"}, "remnants_chance": 0.25
+    },
+    "aliases": [
+      {"old": "container", "current": "empty_container", "value": "minecraft:bucket", "conflict": {"id": "minecraft:bowl"}},
+      {"old": "time", "current": "processing_steps", "value": 2, "conflict": 3, "minimum": 1},
+      {"old": "remnantsChance", "current": "remnants_chance", "value": 0.25, "conflict": 0.5}
+    ]
+  },
+  {
+    "recipe": {"type": "forestry:moistener", "ingredient": "minecraft:apple", "processing_time": 2, "result": {"id": "minecraft:stick"}},
+    "aliases": [
+      {"old": "product", "current": "result", "value": {"id": "minecraft:stick", "count": 1, "components": {}},
+       "conflict": {"id": "minecraft:stick", "components": {"minecraft:custom_data": {"count": 1}}}},
+      {"old": "time", "current": "processing_time", "value": 2, "conflict": 3, "minimum": 1},
+      {"old": "resource", "current": "ingredient", "value": "minecraft:apple", "conflict": "minecraft:stick"}
+    ]
+  },
+  {
+    "recipe": {
+      "type": "forestry:smelter", "ingredients": [{"ingredient": "minecraft:iron_ingot", "count": 1}],
+      "result": {"tag": "minecraft:planks"}, "processing_steps": 1
+    },
+    "aliases": [
+      {"old": "output", "current": "result", "value": {"ingredient": "#minecraft:planks", "count": 1},
+       "conflict": {"tag": "minecraft:planks", "count": 2}},
+      {"old": "inputs", "current": "ingredients", "value": [{"ingredient": "iron_ingot", "count": 1}],
+       "conflict": [{"ingredient": "minecraft:iron_ingot", "count": 2}]},
+      {"old": "processingTime", "current": "processing_steps", "value": 1, "conflict": 2, "minimum": 1}
+    ],
+    "cases": [
+      {"remove": ["result"], "set": {"output": {"ingredient": "minecraft:diamond", "count": 1, "tag": "example:ignored"}}},
+      {"remove": ["result"], "set": {"output": {"ingredient": "#minecraft:planks"}}, "error": "count"},
+      {"set": {"output": {"ingredient": "#minecraft:planks"}}, "error": "count"},
+      {"remove": ["result"], "set": {"output": {"ingredient": "minecraft:diamond", "count": 99}}},
+      {"set": {"result": {"ingredient": "minecraft:diamond", "count": 99}}},
+      {"set": {"result": {"ingredient": "minecraft:diamond"}}},
+      {"set": {"result": {"tag": "minecraft:planks", "count": 99.9}}, "error": "count"},
+      {"set": {"result": {"tag": "minecraft:planks", "count": 100}}, "error": "count"},
+      {"set": {"result": {"tag": "minecraft:planks", "count": 0}}, "error": "count"},
+      {"set": {"result": {"tag": "minecraft:planks", "count": 4294967297}}, "error": "count"},
+      {"set": {"result": {"tag": "minecraft:planks", "count": null}}, "error": "count"},
+      {"set": {"result": {"tag": "minecraft:planks", "ingredient": null}}, "error": "ingredient"},
+      {"set": {"result": {"tag": null, "ingredient": "minecraft:diamond"}}, "error": "tag"},
+      {"set": {"result": {"tag": null}}, "error": "tag"},
+      {"set": {"result": {"ingredient": null}}, "error": "ingredient"},
+      {"remove": ["result"], "set": {"output": {"ingredient": "minecraft:diamond", "count": 100}}, "error": "count"},
+      {"remove": ["result"], "set": {"output": {"ingredient": "minecraft:diamond", "count": 99.9}}, "error": "count"},
+      {"set": {"output": {"ingredient": "#minecraft:planks", "count": 1.5}}, "error": "count"},
+      {"set": {"output": {"ingredient": "#minecraft:planks", "count": null}}, "error": "count"},
+      {"set": {"output": {"ingredient": "#minecraft:planks", "count": 4294967297}}, "error": "count"},
+      {"set": {"ingredients": [{"ingredient": "minecraft:iron_ingot", "count": 2147483647}]}},
+      {"set": {"ingredients": [{"ingredient": "minecraft:iron_ingot", "count": 1.5}]}, "error": "count"},
+      {"set": {"ingredients": [{"ingredient": "minecraft:iron_ingot", "count": 4294967297}]}, "error": "count"},
+      {"remove": ["ingredients"], "set": {"inputs": [{"ingredient": "minecraft:iron_ingot", "count": 4294967297}]}, "error": "count"},
+      {"set": {"inputs": [{"ingredient": "minecraft:iron_ingot", "count": 1.5}]}, "error": "count"}
+    ]
+  },
+  {
+    "recipe": {"type": "forestry:centrifuge", "ingredient": "minecraft:apple", "processing_steps": 1, "products": [{"item": "minecraft:stick", "chance": 1}]},
+    "aliases": [
+      {"old": "input", "current": "ingredient", "value": ["minecraft:apple"], "conflict": "minecraft:stick"},
+      {"old": "time", "current": "processing_steps", "value": 1, "conflict": 2, "minimum": 1}
+    ],
+    "cases": [
+      {"set": {"products": [{"type": null, "item": "minecraft:stick", "chance": 1}]}, "error": "type"}
+    ]
+  }
+]

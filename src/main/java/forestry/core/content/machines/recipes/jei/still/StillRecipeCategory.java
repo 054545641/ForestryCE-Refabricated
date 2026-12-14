@@ -50,15 +50,17 @@ public class StillRecipeCategory extends ForestryRecipeCategory<IStillRecipe> {
 
 	@Override
 	public void setRecipe(IRecipeLayoutBuilder builder, IStillRecipe recipe, IFocusGroup focuses) {
-		builder.addSlot(RecipeIngredientRole.INPUT, 1, 1)
+		var inputSlot = builder.addSlot(RecipeIngredientRole.INPUT, 1, 1)
 			.setFluidRenderer(forestry.api.core.fluids.FluidUnits.fromMilliBuckets(10000), false, 16, 58)
-			.setOverlay(this.tankOverlay, 0, 0)
-			.add(recipe.getInput().getFluid(), recipe.getInput().getAmount(), recipe.getInput().variant().getComponentsPatch());
+			.setOverlay(this.tankOverlay, 0, 0);
+		for (var fluid : recipe.getFluidIngredient().candidates()) {
+			inputSlot.add(fluid.getFluid(), Math.multiplyExact(fluid.amount(), recipe.getCyclesPerUnit()), fluid.variant().getComponentsPatch());
+		}
 
 		builder.addSlot(RecipeIngredientRole.OUTPUT, 91, 1)
 			.setFluidRenderer(forestry.api.core.fluids.FluidUnits.fromMilliBuckets(10000), false, 16, 58)
 			.setOverlay(this.tankOverlay, 0, 0)
-			.add(recipe.getOutput().getFluid(), recipe.getOutput().getAmount(), recipe.getOutput().variant().getComponentsPatch());
+			.add(recipe.getOutput().getFluid(), Math.multiplyExact(recipe.getOutput().amount(), recipe.getCyclesPerUnit()), recipe.getOutput().variant().getComponentsPatch());
 	}
 
 	@Override

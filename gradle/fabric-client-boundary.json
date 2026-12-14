@@ -1,4 +1,5 @@
 [
+  "forestry/core/platform/mixin/CreativeTabParametersMixin",
   "forestry/apiculture/particles/BeeExploreParticle",
   "forestry/apiculture/particles/BeeRoundTripParticle",
   "forestry/apiculture/particles/BeeTargetEntityParticle",

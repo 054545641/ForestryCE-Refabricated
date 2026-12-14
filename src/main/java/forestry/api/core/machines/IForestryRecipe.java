@@ -58,5 +58,10 @@ public interface IForestryRecipe extends Recipe<RecipeInput> {
 	/** Returns the Forestry recipe preview without assembling a crafting input. */
 	ItemStack getResultItem(HolderLookup.Provider registries);
 
+	/**
+	 * Legacy alias when present, otherwise the key assigned by the enclosing recipe holder.
+	 * For persistent identity use the enclosing {@link net.minecraft.world.item.crafting.RecipeHolder}
+	 * and its {@code id().identifier()}. Different data packs can reuse the same embedded ID.
+	 */
 	Identifier getId();
 }

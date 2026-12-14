@@ -4,6 +4,9 @@ import forestry.Forestry;
 import forestry.api.core.genetics.capability.IIndividualHandlerItem;
 import forestry.core.content.analyzer.PortableAnalyzerScreen;
 import forestry.core.content.machines.gui.GuiCarpenter;
+import forestry.api.core.machines.ISmelterRecipe;
+import forestry.core.platform.config.ForestryConfig;
+import forestry.core.platform.util.RecipeUtils;
 import forestry.core.platform.data.ForestryDataMapRuntime;
 import forestry.core.platform.util.SpeciesUtil;
 import net.fabricmc.api.ClientModInitializer;
@@ -47,7 +50,9 @@ public final class ReleaseClientProbe implements ClientModInitializer {
             if (System.nanoTime() > this.deadline) throw new AssertionError("Release client timed out at stage " + this.stage);
             if (this.stage == 7) {
                 if (client.level == null && ForestryDataMapRuntime.clientSnapshot().revision() == 0 && SpeciesUtil.BEE_TYPE.get().getSpeciesCount() == 0) {
-                    Files.writeString(this.directory.resolve("client.passed"), "Native release JAR, dedicated connection, menus, genome sync, reload and disconnect passed\n");
+                    Files.writeString(this.directory.resolve("client.passed"), Boolean.getBoolean("forestry.releaseProbe.p2")
+                        ? "Dedicated server smelter selection, reload and disconnect passed\n"
+                        : "Native release JAR, dedicated connection, menus, genome sync, reload and disconnect passed\n");
                     Forestry.LOGGER.info("FORESTRY_F3_RELEASE_CLIENT_PASSED");
                     this.stage = 99;
                     client.stop();
@@ -56,6 +61,10 @@ public final class ReleaseClientProbe implements ClientModInitializer {
             }
             if (client.level == null || client.player == null || client.getConnection() == null || client.gui.overlay() != null) return;
             if (client.getSingleplayerServer() != null) throw new AssertionError("Expected a separate dedicated server process");
+            if (Boolean.getBoolean("forestry.releaseProbe.p2")) {
+                checkSmelterSync(client);
+                return;
+            }
             switch (this.stage) {
                 case 0 -> {
                     if (ForestryDataMapRuntime.clientSnapshot().revision() == 0) return;
@@ -119,6 +128,32 @@ public final class ReleaseClientProbe implements ClientModInitializer {
             catch (java.io.IOException ignored) {}
             this.stage = 99;
             client.stop();
+        }
+    }
+
+    private void checkSmelterSync(Minecraft client) throws java.io.IOException {
+        long current = ForestryDataMapRuntime.clientSnapshot().revision();
+        if (current == 0 || (this.stage == 2 && current <= this.revision)) return;
+        var holder = RecipeUtils.getRecipe(id("smelter/bronze_from_ingots"));
+        if (holder == null) return;
+        var result = ((ISmelterRecipe) holder.value()).getOutput();
+        var expected = this.stage == 2 ? net.minecraft.world.item.Items.GOLD_INGOT : BuiltInRegistries.ITEM.getValue(id("bronze_ingot"));
+        if (this.stage == 2 && !result.is(expected)) return; // Recipe sync can arrive after the config snapshot.
+        require(result.is(expected) && result.getCount() == 4, "Unexpected smelter result " + result);
+        require(ForestryConfig.SERVER.preferredResultNamespaces.get().getFirst().equals("forestry"), "Server priority missing");
+        if (this.stage == 0) {
+            require(ForestryConfig.serverSnapshot().getAsJsonArray("preferred_result_namespaces").get(0).getAsString().equals("minecraft"),
+                "Expected the client installation and remote server to use opposite preferences");
+            this.revision = current;
+            Files.writeString(this.directory.resolve("client.ready"), result.toString());
+            this.stage = 1;
+        } else if (this.stage == 1 && Files.exists(this.directory.resolve("begin"))) {
+            Files.writeString(this.directory.resolve("client.reload"), result.toString());
+            this.stage = 2;
+        } else if (this.stage == 2) {
+            Forestry.LOGGER.info("FORESTRY_P2_REMOTE_SMELTER_VERIFIED before=4xbronze after={}", result);
+            this.stage = 7;
+            client.disconnectWithProgressScreen();
         }
     }
 

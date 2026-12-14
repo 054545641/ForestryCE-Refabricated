@@ -1,0 +1,20 @@
+{tiles: [
+    {
+        CurrentLiquid: {schema: 2, unit: "droplet", amount: 405L, id: "forestry:short_mead"},
+        TransferTime: 3,
+        tanks: [{schema: 2, unit: "droplet", amount: 405L, id: "forestry:short_mead", tank: 0}],
+        CanInv: []
+    },
+    {
+        CurrentLiquid: {schema: 2, unit: "droplet", amount: 486L, id: "forestry:biomass"},
+        TransferTime: 3,
+        tanks: [{schema: 2, unit: "droplet", amount: 486L, id: "forestry:biomass", tank: 0}],
+        CanInv: []
+    },
+    {
+        CurrentLiquid: {schema: 2, unit: "droplet", amount: 567L, id: "forestry:honey"},
+        TransferTime: 3,
+        tanks: [{schema: 2, unit: "droplet", amount: 567L, id: "forestry:honey", tank: 0}],
+        CanInv: []
+    }
+]}

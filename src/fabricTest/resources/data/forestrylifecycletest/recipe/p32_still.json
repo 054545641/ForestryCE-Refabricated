@@ -1,0 +1,14 @@
+{
+  "type": "forestry:still",
+  "processing_steps": 3,
+  "fluid_ingredient": {
+    "amount": 7,
+    "ingredient": {
+      "tag": "forestrylifecycletest:p32_inputs"
+    }
+  },
+  "result_fluid": {
+    "id": "forestry:ethanol",
+    "amount": 4
+  }
+}

@@ -29,13 +29,17 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 @JeiPlugin
 public class ApicultureJeiPlugin implements IModPlugin {
 	static final Identifier BACKGROUND = ForestryConstants.forestry("textures/gui/jei/recipes.png");
 	static final List<ProductsRecipeCategory> productsCategories = new ArrayList<>();
 	static final List<MutationsRecipeCategory> mutationsCategories = new ArrayList<>();
+	private static final Map<MutationsRecipeCategory, List<MutationDisplay>> registeredMutations = new LinkedHashMap<>();
+	private static final Map<ProductsRecipeCategory, List<ProductRecipe>> registeredProducts = new LinkedHashMap<>();
 	private static IJeiRuntime runtime;
 
 	static {
@@ -51,6 +55,8 @@ public class ApicultureJeiPlugin implements IModPlugin {
 	@Override
 	public void onRuntimeUnavailable() {
 		runtime = null;
+		registeredMutations.clear();
+		registeredProducts.clear();
 	}
 
 	private static void refreshGeneticIngredients() {
@@ -67,8 +73,38 @@ public class ApicultureJeiPlugin implements IModPlugin {
 				for (var species : type.getAllSpecies()) current.add(species.createStack(stage));
 			}
 		}
-		ingredients.removeIngredientsAtRuntime(VanillaTypes.ITEM_STACK, previous);
-		ingredients.addIngredientsAtRuntime(VanillaTypes.ITEM_STACK, current);
+		// JEI rejects empty updates when its initial creative tab scan found no species
+		if (!previous.isEmpty()) ingredients.removeIngredientsAtRuntime(VanillaTypes.ITEM_STACK, previous);
+		if (!current.isEmpty()) ingredients.addIngredientsAtRuntime(VanillaTypes.ITEM_STACK, current);
+
+		// JEI can restart on recipe synchronization before the new species and their genomes arrive.
+		// Replace only this plugin's stale displays, leaving other plugins' recipes in the same category.
+		var manager = runtime.getRecipeManager();
+		registeredMutations.replaceAll((category, displays) -> {
+			var mutations = category.speciesType.getMutations().getAllMutations();
+			if (displays.stream().map(display -> display.mutation).toList().equals(mutations)) return displays;
+			var updated = mutations.stream().map(MutationDisplay::new).toList();
+			if (!displays.isEmpty()) manager.hideRecipes(category.getRecipeType(), displays);
+			if (!updated.isEmpty()) manager.addRecipes(category.getRecipeType(), updated);
+			return updated;
+		});
+		registeredProducts.replaceAll((category, displays) -> {
+			var updated = productRecipes(category);
+			// A reload may replace a species without changing its ID, products count or life stages.
+			if (displays.size() == updated.size() && java.util.stream.IntStream.range(0, updated.size())
+				.allMatch(i -> displays.get(i).matchesDisplay(updated.get(i)))) return displays;
+			if (!displays.isEmpty()) manager.hideRecipes(category.getRecipeType(), displays);
+			if (!updated.isEmpty()) manager.addRecipes(category.getRecipeType(), updated);
+			return updated;
+		});
+	}
+
+	private static List<ProductRecipe> productRecipes(ProductsRecipeCategory category) {
+		return category.speciesType.getAllSpecies().stream()
+			.filter(species -> (species instanceof IProductProducer producer && !producer.getProducts().isEmpty())
+				|| (species instanceof ISpecialtyProducer specialty && !specialty.getSpecialties().isEmpty()))
+			.map(species -> new ProductRecipe(species.cast()))
+			.toList();
 	}
 
 	@Override
@@ -80,6 +116,8 @@ public class ApicultureJeiPlugin implements IModPlugin {
 	public void registerCategories(IRecipeCategoryRegistration registration) {
 		productsCategories.clear();
 		mutationsCategories.clear();
+		registeredMutations.clear();
+		registeredProducts.clear();
 		IGuiHelper helper = registration.getJeiHelpers().getGuiHelper();
 		IDrawable productsBackground = helper.createDrawable(BACKGROUND, 0, 61 + 30, 162, 61);
 		IDrawable mutationsBackground = helper.createDrawable(BACKGROUND, 0, 30, 162, 61);
@@ -133,17 +171,14 @@ public class ApicultureJeiPlugin implements IModPlugin {
 		JeiUtil.addDescription(registry, JeiUtil.item("experience_drop"));
 
 		for (MutationsRecipeCategory category : mutationsCategories) {
-			registry.addRecipes(category.getRecipeType(), category.speciesType.getMutations().getAllMutations().stream().map(MutationDisplay::new).toList());
+			var displays = category.speciesType.getMutations().getAllMutations().stream().map(MutationDisplay::new).toList();
+			registeredMutations.put(category, displays);
+			registry.addRecipes(category.getRecipeType(), displays);
 		}
 		for (ProductsRecipeCategory category : productsCategories) {
-			registry.addRecipes(category.getRecipeType(), category.speciesType.getAllSpecies().stream()
-				.filter(species -> {
-					// filter out species with no products or specialties
-					return (species instanceof IProductProducer producer && !producer.getProducts().isEmpty())
-						|| (species instanceof ISpecialtyProducer specialtyProducer && !specialtyProducer.getSpecialties().isEmpty());
-				})
-				.map(species -> new ProductRecipe(species.cast()))
-				.toList());
+			var displays = productRecipes(category);
+			registeredProducts.put(category, displays);
+			registry.addRecipes(category.getRecipeType(), displays);
 		}
 		mutationsCategories.clear();
 		productsCategories.clear();

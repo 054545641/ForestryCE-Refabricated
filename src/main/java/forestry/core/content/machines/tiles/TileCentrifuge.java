@@ -17,6 +17,7 @@ import forestry.core.platform.tile.TileUtil;
 import forestry.core.platform.util.InventoryUtil;
 import forestry.core.platform.util.RecipeUtils;
 import forestry.core.content.machines.features.FactoryTiles;
+import forestry.core.content.machines.features.FactoryRecipeTypes;
 import forestry.core.content.machines.gui.ContainerCentrifuge;
 import forestry.core.content.machines.inventory.InventoryCentrifuge;
 import net.minecraft.core.BlockPos;
@@ -32,6 +33,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ResultContainer;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.level.block.state.BlockState;
 
 import javax.annotation.Nullable;
@@ -50,8 +52,8 @@ public class TileCentrifuge extends TilePowered implements ISocketable, WorldlyC
 	private final ResultContainer craftPreviewInventory;
 	private final ArrayDeque<ItemStack> pendingProducts = new ArrayDeque<>();
 	@Nullable
-	private ICentrifugeRecipe currentRecipe;
-	private record ProcessingState(ICentrifugeRecipe recipe, java.util.List<ItemStack> pending, ItemStack preview) {}
+	private RecipeHolder<ICentrifugeRecipe> currentRecipe;
+	private record ProcessingState(RecipeHolder<ICentrifugeRecipe> recipe, java.util.List<ItemStack> pending, ItemStack preview) {}
 	@Override protected Object captureProcessingState() {
 		return new ProcessingState(this.currentRecipe, this.pendingProducts.stream().map(ItemStack::copy).toList(), this.craftPreviewInventory.getItem(0).copy());
 	}
@@ -69,7 +71,7 @@ public class TileCentrifuge extends TilePowered implements ISocketable, WorldlyC
 	}
 
 	public TileCentrifuge(BlockPos pos, BlockState state) {
-		super(FactoryTiles.CENTRIFUGE.tileType(), pos, state, 800, Constants.MACHINE_MAX_ENERGY);
+		super(FactoryTiles.CENTRIFUGE.tileType(), pos, state, 800, Constants.MACHINE_MAX_ENERGY, FactoryRecipeTypes.CENTRIFUGE.type());
 		setInternalInventory(new InventoryCentrifuge(this));
 		this.craftPreviewInventory = new ResultContainer();
 	}
@@ -88,6 +90,7 @@ public class TileCentrifuge extends TilePowered implements ISocketable, WorldlyC
 		CompoundTag compound = ValueIOUtil.toTag(input);
 		HolderLookup.Provider registries = input.lookup();
 		super.loadAdditional(input);
+		this.currentRecipe = null;
 
 		InventoryData.replaceStacks(this.pendingProducts, compound.getListOrEmpty("PendingProducts"), registries);
 		this.sockets.read(compound, registries);
@@ -99,6 +102,7 @@ public class TileCentrifuge extends TilePowered implements ISocketable, WorldlyC
 				loadMachineUpgrade(chipset);
 			}
 		}
+		recoverLegacyWork();
 	}
 
 	@Override
@@ -123,11 +127,9 @@ public class TileCentrifuge extends TilePowered implements ISocketable, WorldlyC
 			}
 			if (this.currentRecipe == null) return false;
 			ItemStack input = getItem(InventoryCentrifuge.SLOT_RESOURCE);
-			if (input.isEmpty() || RecipeUtils.getCentrifugeRecipe(RecipeUtils.getRecipeMap(getLevel()), input) != this.currentRecipe) return false;
-			Collection<ItemStack> products = this.currentRecipe.getProducts(workRandom(), this.outputMultiplier);
-			for (ItemStack product : products) {
-				if (!InventoryUtil.tryAddStack(this, product, InventoryCentrifuge.SLOT_PRODUCT_1, InventoryCentrifuge.SLOT_PRODUCT_COUNT, true)) return false;
-			}
+			if (input.isEmpty() || RecipeUtils.getCentrifugeRecipeHolder(RecipeUtils.getRecipeMap(getLevel()), paidRecipe(), input) != this.currentRecipe
+				|| !InventoryCentrifuge.hasValidProducts(this.currentRecipe.value())) return false;
+			if (!tryAddProducts(this.currentRecipe.value().getProducts(workRandom(), this.outputMultiplier))) return false;
 			if (getTransferHandler().getSlot(InventoryCentrifuge.SLOT_RESOURCE).extract(net.fabricmc.fabric.api.transfer.v1.item.ItemVariant.of(input), 1, transaction) != 1) return false;
 			transaction.commit();
 			return true;
@@ -136,15 +138,35 @@ public class TileCentrifuge extends TilePowered implements ISocketable, WorldlyC
 
 	private void checkRecipe() {
 		ItemStack resource = getItem(InventoryCentrifuge.SLOT_RESOURCE);
-		ICentrifugeRecipe matchingRecipe = RecipeUtils.getCentrifugeRecipe(RecipeUtils.getRecipeMap(getLevel()), resource);
+		var holder = RecipeUtils.getCentrifugeRecipeHolder(RecipeUtils.getRecipeMap(getLevel()), paidRecipe(), resource);
+		this.currentRecipe = null;
+		if (holder != null) {
+			if (!InventoryCentrifuge.hasValidProducts(holder.value())) return;
+			int recipeTime = holder.value().getProcessingTime();
+			if (configureWork(holder, recipeTime, STEPS_PER_RECIPE_TIME, ENERGY_PER_RECIPE_TIME)) this.currentRecipe = holder;
+		} else {
+			canResumeWork();
+		}
+	}
 
-		if (this.currentRecipe != matchingRecipe) {
-			this.currentRecipe = matchingRecipe;
-			if (this.currentRecipe != null) {
-				int recipeTime = this.currentRecipe.getProcessingTime();
-				configureWork(this.currentRecipe.getId().toString(), recipeTime * STEPS_PER_RECIPE_TIME, recipeTime * ENERGY_PER_RECIPE_TIME);
+	private boolean tryAddProducts(Collection<ItemStack> products) {
+		// A valid declaration may legitimately roll no output. Never reroll that batch for free.
+		if (products == null || products.size() > InventoryCentrifuge.SLOT_PRODUCT_COUNT) {
+			getErrorLogic().setCondition(true, ForestryError.NO_RECIPE);
+			return false;
+		}
+		for (ItemStack product : products) {
+			if (product == null) {
+				getErrorLogic().setCondition(true, ForestryError.NO_RECIPE);
+				return false;
+			}
+			if (!InventoryUtil.tryAddStack(this, product, InventoryCentrifuge.SLOT_PRODUCT_1, InventoryCentrifuge.SLOT_PRODUCT_COUNT, true)) {
+				getErrorLogic().setCondition(true, ForestryError.NO_SPACE_INVENTORY);
+				return false;
 			}
 		}
+		getErrorLogic().setCondition(false, ForestryError.NO_SPACE_INVENTORY);
+		return true;
 	}
 
 	private boolean tryAddPending() {
@@ -181,6 +203,7 @@ public class TileCentrifuge extends TilePowered implements ISocketable, WorldlyC
 	public boolean hasWork() {
 		if (!this.pendingProducts.isEmpty()) {
 			configureWork("forestry:pending_centrifuge", 1, 0);
+			getErrorLogic().setCondition(false, ForestryError.NO_RECIPE);
 			return true;
 		}
 		checkRecipe();
@@ -189,17 +212,11 @@ public class TileCentrifuge extends TilePowered implements ISocketable, WorldlyC
 
 		IErrorLogic errorLogic = getErrorLogic();
 		errorLogic.setCondition(!hasResource, ForestryError.NO_RESOURCE);
+		errorLogic.setCondition(hasResource ? this.currentRecipe == null : !hasResolvableWork(), ForestryError.NO_RECIPE);
 
 		if (!hasResource || this.currentRecipe == null) return false;
 		try (var transaction = net.fabricmc.fabric.api.transfer.v1.transaction.Transaction.openNested(net.fabricmc.fabric.api.transfer.v1.transaction.Transaction.getCurrentUnsafe())) {
-			for (ItemStack product : this.currentRecipe.getProducts(previewWorkRandom(), this.outputMultiplier)) {
-				if (!InventoryUtil.tryAddStack(this, product, InventoryCentrifuge.SLOT_PRODUCT_1, InventoryCentrifuge.SLOT_PRODUCT_COUNT, true)) {
-					errorLogic.setCondition(true, ForestryError.NO_SPACE_INVENTORY);
-					return false;
-				}
-			}
-			errorLogic.setCondition(false, ForestryError.NO_SPACE_INVENTORY);
-			return true;
+			return tryAddProducts(this.currentRecipe.value().getProducts(previewWorkRandom(), this.outputMultiplier));
 		}
 	}
 

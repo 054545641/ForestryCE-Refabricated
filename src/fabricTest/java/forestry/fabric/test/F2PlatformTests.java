@@ -6,6 +6,7 @@ import forestry.api.apiculture.ForestryBeeSpecies;
 import forestry.api.core.genetics.*;
 import forestry.core.engine.genetics.BreedingTracker;
 import forestry.core.features.CoreDataComponents;
+import forestry.core.platform.config.ConfigSpec;
 import forestry.core.platform.config.ForestryConfig;
 import forestry.core.platform.data.*;
 import forestry.core.platform.network.packets.PacketPlatformSnapshot;
@@ -19,6 +20,9 @@ import net.minecraft.nbt.*;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.*;
+import net.minecraft.world.level.storage.LevelResource;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.util.*;
 import static forestry.fabric.test.F1RegistrationTests.*;
 
@@ -119,6 +123,9 @@ public final class F2PlatformTests {
             PacketPlatformSnapshot.encode(buffer, packet);
             require(buffer.readableBytes() < 1_048_576, "Production snapshot exceeds wire bound");
             var decoded = PacketPlatformSnapshot.decode(buffer);
+            ForestryConfig.validateServerSnapshot(decoded.config());
+            require(decoded.config().equals(packet.config()) && decoded.config().get("preferred_result_namespaces").isJsonArray(),
+                "Server settings or smelter result preferences changed over the network");
             require(DataMapSync.decode(decoded.maps(), decoded.revision(), server.registryAccess()).values().equals(snapshot.values()), "DataMap values changed over network");
             require(GeneticDataLoader.decode(decoded.genetics(), server.registryAccess()).bees().size() == definitions.bees().size(), "Domain data lost on network");
         } finally { buffer.release(); }
@@ -159,6 +166,66 @@ public final class F2PlatformTests {
         require(ForestryCapabilities.SPECTACLE_VISION.find(new ItemStack(BuiltInRegistries.ITEM.getValue(id("spectacles"))), null) != null, "Spectacles lookup missing");
         require(ForestryCapabilities.BEE_PROTECTION.find(new ItemStack(BuiltInRegistries.ITEM.getValue(id("apiarists_hat"))), null) != null, "Bee protection lookup missing");
         require(ForestryCapabilities.BEE_PROTECTION.find(new ItemStack(Items.LEATHER_HELMET), null) == null, "Unrelated armor gained bee protection");
+        test.succeed();
+    }
+    @GameTest public void smelterNamespaceConfigIsAtomicAndWorldScoped(GameTestHelper test) throws IOException {
+        var pair = new ConfigSpec.Builder().configure(ForestryConfig.Server::new);
+        var spec = pair.getRight();
+        var preferences = pair.getLeft().preferredResultNamespaces;
+        var key = "preferred_result_namespaces";
+        var defaults = List.of("minecraft", "forestry");
+        require(preferences.get().equals(defaults), "Unexpected default smelter preferences");
+        var dir = Files.createTempDirectory(test.getLevel().getServer().getWorldPath(LevelResource.ROOT), "forestry-config-");
+        var template = dir.resolve("server.json");
+        var worldA = dir.resolve("a.json");
+        var worldB = dir.resolve("b.json");
+        var legacy = dir.resolve("a.toml");
+        try {
+            Files.writeString(template, "{\"preferred_result_namespaces\":[\"example_mod\",\"forestry\"]}");
+            Files.writeString(legacy, """
+                preferred_result_namespaces = [
+                    "forestry", "mod_with_underscores", # keep this entry
+                    'forestry',
+                ]
+                [solar_engine]
+                solar_fe_per_panel = 1_2
+                """);
+            spec.loadWorld(template, worldA, legacy);
+            require(preferences.get().equals(List.of("forestry", "mod_with_underscores")) && pair.getLeft().solarFE.get() == 12,
+                "Legacy TOML lost namespace order, underscores or a numeric setting");
+            var original = spec.snapshot();
+            spec.loadWorld(template, worldB, null);
+            require(preferences.get().equals(List.of("example_mod", "forestry")), "New world inherited world A preferences");
+            spec.loadWorld(template, worldA, legacy);
+            require(spec.snapshot().equals(original), "World A preferences changed after switching worlds");
+            Files.writeString(worldB, "{\"preferred_result_namespaces\":[]}");
+            spec.loadWorld(template, worldB, null);
+            require(preferences.get().isEmpty(), "An empty priority list must disable preferences");
+            try { preferences.get().add("forestry"); throw new AssertionError("Mutable namespace preferences"); }
+            catch (UnsupportedOperationException expected) { }
+            Files.writeString(worldB, "{}");
+            spec.loadWorld(template, worldB, null);
+            require(preferences.get().equals(defaults), "Old world without preferences must use the defaults");
+            spec.loadWorld(template, worldA, legacy);
+            for (String value : List.of("\"\"", "\"bad:name\"", "\"MixedCase\"", "3", "false", "null")) {
+                Files.writeString(worldB, "{\"spawn_tin_ore\":false,\"preferred_result_namespaces\":[\"minecraft\"," + value + "]}");
+                try { spec.loadWorld(template, worldB, null); throw new AssertionError("Invalid preference accepted " + value); }
+                catch (IllegalArgumentException expected) {
+                    require(expected.getMessage().contains(key + "[1]"), "Missing namespace error location");
+                }
+                require(spec.snapshot().equals(original), "Failed world load changed the active configuration");
+            }
+            var incomplete = original.deepCopy();
+            incomplete.remove(key);
+            try { spec.applyRemote(incomplete); throw new AssertionError("Incomplete server config accepted"); }
+            catch (IllegalArgumentException expected) { }
+            Files.delete(template);
+            Files.delete(worldB);
+            spec.loadWorld(template, worldB, null);
+            require(preferences.get().equals(defaults), "Recreated installation template leaked world A preferences");
+        } finally {
+            for (var path : List.of(legacy, worldA, worldB, template, dir)) Files.deleteIfExists(path);
+        }
         test.succeed();
     }
     @GameTest public void legacyConfigMigratesWithBoundsAndLogicalSideIsolation(GameTestHelper test) {

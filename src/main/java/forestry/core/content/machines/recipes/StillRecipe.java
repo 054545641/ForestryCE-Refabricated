@@ -1,8 +1,8 @@
 package forestry.core.content.machines.recipes;
 
+import java.util.Optional;
 import forestry.api.core.machines.IForestryRecipe;
 import com.google.common.base.Preconditions;
-import com.mojang.serialization.Codec;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import forestry.api.core.machines.IStillRecipe;
@@ -15,24 +15,29 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.RecipeSerializer;
 import net.minecraft.world.item.crafting.RecipeType;
+import forestry.api.core.fluids.FluidIngredient;
 import forestry.api.core.fluids.FluidVolume;
 import forestry.api.core.fluids.FluidTemplate;
+import forestry.api.core.fluids.FluidUnits;
+import com.mojang.serialization.DataResult;
 
-public class StillRecipe implements IStillRecipe {
-	private static final MapCodec<StillRecipe> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
-		Identifier.CODEC.fieldOf("id").forGetter(StillRecipe::getId),
-		Codec.INT.fieldOf("time").forGetter(StillRecipe::getCyclesPerUnit),
-		FluidTemplate.CODEC.fieldOf("input").forGetter(r -> r.input),
-		FluidTemplate.CODEC.fieldOf("output").forGetter(r -> r.output)
-	).apply(instance, StillRecipe::new));
-	private static final StreamCodec<RegistryFriendlyByteBuf, StillRecipe> STREAM_CODEC = StreamCodec.of(
-		NetworkCodecs::toNetwork,
-		NetworkCodecs::fromNetwork
+public class StillRecipe extends MachineRecipe implements IStillRecipe {
+	private static final MapCodec<StillRecipe> CODEC = RecordCodecBuilder.<StillRecipe>mapCodec(instance -> instance.group(
+		LEGACY_ID.forGetter(recipe -> Optional.empty()),
+		field(FluidUnits.POSITIVE_INT, "processing_steps", "time").forGetter(StillRecipe::getCyclesPerUnit),
+		field(FluidIngredient.CODEC, "fluid_ingredient", FluidIngredient.LEGACY_CODEC, "input").forGetter(r -> r.input),
+		field(FluidTemplate.CODEC, "result_fluid", "output").forGetter(r -> r.output)
+	).apply(instance, StillRecipe::new)).validate(StillRecipe::validateBatch);
+	private static final StreamCodec<RegistryFriendlyByteBuf, StillRecipe> STREAM_CODEC = StreamCodec.composite(
+		WIRE_ID, StillRecipe::legacyId,
+		ByteBufCodecs.VAR_INT, StillRecipe::getCyclesPerUnit,
+		FluidIngredient.STREAM_CODEC, recipe -> recipe.input,
+		FluidTemplate.STREAM_CODEC, recipe -> recipe.output,
+		(id, cycles, input, output) -> validateBatch(new StillRecipe(id, cycles, input, output)).getOrThrow(IllegalArgumentException::new)
 	);
 
-	private final Identifier id;
 	private final int timePerUnit;
-	private final FluidTemplate input;
+	private final FluidIngredient input;
 	private final FluidTemplate output;
 
 	public StillRecipe(Identifier id, int timePerUnit, FluidVolume input, FluidVolume output) {
@@ -40,11 +45,23 @@ public class StillRecipe implements IStillRecipe {
 	}
 
 	public StillRecipe(Identifier id, int timePerUnit, FluidTemplate input, FluidTemplate output) {
-		Preconditions.checkNotNull(id, "Recipe identifier cannot be null");
+		this(Optional.of(id), timePerUnit, FluidIngredient.of(input), output);
+		validateBatch(this).getOrThrow(IllegalArgumentException::new);
+	}
+
+	private static DataResult<StillRecipe> validateBatch(StillRecipe recipe) {
+		if (recipe.timePerUnit <= 0) return DataResult.error(() -> "Still processing_steps must be positive");
+		long limit = Long.MAX_VALUE / recipe.timePerUnit;
+		return recipe.input.amount() > limit || recipe.output.amount() > limit
+			? DataResult.error(() -> "Still batch amount overflows processing_steps")
+			: DataResult.success(recipe);
+	}
+
+	private StillRecipe(Optional<Identifier> id, int timePerUnit, FluidIngredient input, FluidTemplate output) {
+		super(id);
 		Preconditions.checkNotNull(input, "Still recipes need an input. Input was null.");
 		Preconditions.checkNotNull(output, "Still recipes need an output. Output was null.");
 
-		this.id = id;
 		this.timePerUnit = timePerUnit;
 		this.input = input;
 		this.output = output;
@@ -57,7 +74,12 @@ public class StillRecipe implements IStillRecipe {
 
 	@Override
 	public FluidVolume getInput() {
-		return this.input.create();
+		return this.input.representative();
+	}
+
+	@Override
+	public FluidIngredient getFluidIngredient() {
+		return this.input;
 	}
 
 	@Override
@@ -67,17 +89,12 @@ public class StillRecipe implements IStillRecipe {
 
 	@Override
 	public boolean matches(FluidVolume input) {
-		return FluidVolume.isSameFluidSameComponents(input, getInput()) && input.getAmount() >= this.input.amount();
+		return this.input.test(input);
 	}
 
 	@Override
 	public ItemStack getResultItem(HolderLookup.Provider lookupProvider) {
 		return ItemStack.EMPTY;
-	}
-
-	@Override
-	public Identifier getId() {
-		return this.id;
 	}
 
 	@Override
@@ -91,23 +108,4 @@ public class StillRecipe implements IStillRecipe {
 	}
 
 	public static final RecipeSerializer<StillRecipe> SERIALIZER = new RecipeSerializer<>(CODEC, STREAM_CODEC);
-
-	private static class NetworkCodecs {
-
-		private static StillRecipe fromNetwork(RegistryFriendlyByteBuf buffer) {
-			Identifier id = Identifier.STREAM_CODEC.decode(buffer);
-			int timePerUnit = ByteBufCodecs.VAR_INT.decode(buffer);
-			FluidTemplate input = FluidTemplate.STREAM_CODEC.decode(buffer);
-			FluidTemplate output = FluidTemplate.STREAM_CODEC.decode(buffer);
-
-			return new StillRecipe(id, timePerUnit, input, output);
-		}
-
-		private static void toNetwork(RegistryFriendlyByteBuf buffer, StillRecipe recipe) {
-			Identifier.STREAM_CODEC.encode(buffer, recipe.id);
-			ByteBufCodecs.VAR_INT.encode(buffer, recipe.timePerUnit);
-			FluidTemplate.STREAM_CODEC.encode(buffer, recipe.input);
-			FluidTemplate.STREAM_CODEC.encode(buffer, recipe.output);
-		}
-	}
 }

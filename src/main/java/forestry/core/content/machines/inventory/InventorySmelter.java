@@ -4,17 +4,14 @@ import net.fabricmc.fabric.api.transfer.v1.item.ItemVariant;
 import net.fabricmc.fabric.api.transfer.v1.transaction.Transaction;
 import forestry.core.content.machines.tiles.TileSmelter;
 import forestry.core.platform.inventory.InventoryAdapterTile;
-import forestry.core.platform.inventory.wrappers.InventoryMapper;
+import forestry.core.platform.util.InventoryCrafting;
 import forestry.core.platform.util.InventoryUtil;
 import forestry.core.platform.util.SlotUtil;
 import net.minecraft.core.Direction;
-import net.minecraft.world.Container;
 import net.minecraft.world.item.ItemStack;
 import forestry.api.core.machines.CountedIngredient;
 
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 public class InventorySmelter extends InventoryAdapterTile<TileSmelter> {
 	public static final int SLOT_INPUT_1 = 0;
@@ -47,53 +44,15 @@ public class InventorySmelter extends InventoryAdapterTile<TileSmelter> {
 		return InventoryUtil.tryAddStack(this, product, SLOT_OUTPUT, 1, true, doAdd);
 	}
 
-	// Deviation from 1.20.1: the loop below stopped one slot short of the last input slot, and the
-	// partial-slot branch recorded the shortfall instead of what the slot actually holds, so an
-	// ingredient spread over several slots was never fully consumed. Both are corrected here
 	public boolean removeResources(List<CountedIngredient> inputs) {
-		Container inventory = new InventoryMapper(this, SLOT_INPUT_1, SLOT_INPUT_COUNT);
-
-		Map<Integer, Integer> removeAmounts = new HashMap<>();
-
-		// Check we can actually remove all resources
-		for (CountedIngredient input : inputs) {
-			int amountToRemove = input.count();
-
-			for (int slot = 0; slot < SLOT_INPUT_COUNT; slot++) {
-				ItemStack stack = inventory.getItem(slot);
-				// Only the ingredient, never CountedIngredient#test, which also demands that this one
-				// slot hold the whole count. An input may be spread over several slots
-				if (!input.ingredient().test(stack)) {
-					continue;
-				}
-
-				// What this slot still has after the removals booked so far
-				int available = stack.getCount() - removeAmounts.getOrDefault(slot, 0);
-				if (available <= 0) {
-					continue;
-				}
-
-				int taken = Math.min(available, amountToRemove);
-				removeAmounts.merge(slot, taken, Integer::sum);
-				amountToRemove -= taken;
-
-				if (amountToRemove == 0) {
-					break;
-				}
-			}
-
-			// If we loop through all slots and we still haven't got enough resources, exit
-			if (amountToRemove > 0) {
-				return false;
-			}
-		}
-
-		try (var transaction = Transaction.openNested(
-			Transaction.getCurrentUnsafe())) {
-			for (Map.Entry<Integer, Integer> entry : removeAmounts.entrySet()) {
-				int slot = SLOT_INPUT_1 + entry.getKey();
+		int[] amounts = InventoryCrafting.createCountedConsume(inputs, getResources());
+		if (amounts.length == 0) return false;
+		try (var transaction = Transaction.openNested(Transaction.getCurrentUnsafe())) {
+			for (int i = 0; i < amounts.length; i++) {
+				if (amounts[i] == 0) continue;
+				int slot = SLOT_INPUT_1 + i;
 				var resource = ItemVariant.of(getItem(slot));
-				if (getTransferHandler().getSlot(slot).extract(resource, entry.getValue(), transaction) != entry.getValue()) return false;
+				if (getTransferHandler().getSlot(slot).extract(resource, amounts[i], transaction) != amounts[i]) return false;
 			}
 			transaction.commit();
 			return true;

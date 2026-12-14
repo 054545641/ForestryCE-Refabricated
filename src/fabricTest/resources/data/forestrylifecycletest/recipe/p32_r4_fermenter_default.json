@@ -1,0 +1,12 @@
+{
+  "type": "forestry:fermenter",
+  "ingredient": "minecraft:amethyst_block",
+  "fermentation_value": 250,
+  "result_amount_multiplier": 2,
+  "result_fluid": "forestry:biomass",
+  "fluid_ingredient": {
+    "ingredient": {
+      "fluid": "minecraft:water"
+    }
+  }
+}

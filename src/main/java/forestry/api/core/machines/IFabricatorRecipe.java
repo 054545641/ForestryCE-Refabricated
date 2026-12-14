@@ -1,28 +1,36 @@
 package forestry.api.core.machines;
 
-import java.util.Optional;
+import forestry.api.core.fluids.FluidIngredient;
+import forestry.api.core.fluids.FluidVolume;
 import net.minecraft.world.Container;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.ShapedRecipe;
 import net.minecraft.world.level.Level;
-import forestry.api.core.fluids.FluidVolume;
+
+import java.util.Optional;
 
 public interface IFabricatorRecipe extends IForestryRecipe {
-	/**
-	 * @return the molten liquid (and amount) required for this recipe.
-	 */
+	/** A representative molten input for display. */
 	FluidVolume getResultFluid();
 
-	/**
-	 * @return The required plan, or an empty optional when no plan is required
-	 */
+	/** Match the actual tank contents against this ingredient before draining. */
+	default FluidIngredient getFluidIngredient() {
+		return FluidIngredient.of(getResultFluid());
+	}
+
 	Optional<Ingredient> getPlan();
 
 	/**
-	 * @return the crafting grid recipe. The crafting recipe's getRecipeOutput() is used as the IFabricatorRecipe's output.
+	 * Legacy shaped-only view. Use {@link #getCraftingRecipe()} for either kind of grid.
+	 * @throws UnsupportedOperationException if the recipe is shapeless
 	 */
 	ShapedRecipe getCraftingGridRecipe();
+
+	default CraftingRecipe getCraftingRecipe() {
+		return getCraftingGridRecipe();
+	}
 
 	boolean matches(Level level, FluidVolume liquid, ItemStack stack, Container inventory);
 }

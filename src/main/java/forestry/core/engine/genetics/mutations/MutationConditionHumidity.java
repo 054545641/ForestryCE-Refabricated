@@ -1,9 +1,10 @@
 package forestry.core.engine.genetics.mutations;
 
+import com.mojang.datafixers.util.Pair;
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.DataResult;
 import com.mojang.serialization.MapCodec;
-import com.mojang.serialization.codecs.RecordCodecBuilder;
 import forestry.api.core.climate.IClimateProvider;
-import forestry.api.core.ClimateCodecs;
 import forestry.api.core.HumidityType;
 import forestry.api.core.genetics.ClimateHelper;
 import forestry.api.core.genetics.IGenome;
@@ -17,13 +18,16 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.world.level.Level;
 
 public class MutationConditionHumidity implements IMutationCondition {
-	public static final MapCodec<MutationConditionHumidity> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
-		ClimateCodecs.HUMIDITY.fieldOf("min").forGetter(MutationConditionHumidity::getMin),
-		ClimateCodecs.HUMIDITY.fieldOf("max").forGetter(MutationConditionHumidity::getMax)
-	).apply(instance, MutationConditionHumidity::new));
+	private static final String INVALID_RANGE = "Humidity min must not exceed max";
+	public static final MapCodec<MutationConditionHumidity> CODEC = Codec.mapPair(
+		HumidityType.CODEC.fieldOf("min"), HumidityType.CODEC.fieldOf("max")
+	).validate(bounds -> bounds.getFirst().compareTo(bounds.getSecond()) > 0
+		? DataResult.error(() -> INVALID_RANGE + ": " + bounds) : DataResult.success(bounds))
+		.xmap(bounds -> new MutationConditionHumidity(bounds.getFirst(), bounds.getSecond()),
+			condition -> Pair.of(condition.getMin(), condition.getMax()));
 	public static final StreamCodec<RegistryFriendlyByteBuf, MutationConditionHumidity> STREAM_CODEC = StreamCodec.composite(
-		ClimateCodecs.HUMIDITY_STREAM, MutationConditionHumidity::getMin,
-		ClimateCodecs.HUMIDITY_STREAM, MutationConditionHumidity::getMax,
+		HumidityType.STREAM_CODEC, MutationConditionHumidity::getMin,
+		HumidityType.STREAM_CODEC, MutationConditionHumidity::getMax,
 		MutationConditionHumidity::new
 	);
 	public static final MutationConditionType<MutationConditionHumidity> TYPE = new MutationConditionType<>(CODEC, STREAM_CODEC);
@@ -32,6 +36,7 @@ public class MutationConditionHumidity implements IMutationCondition {
 	private final HumidityType maxHumidity;
 
 	public MutationConditionHumidity(HumidityType minHumidity, HumidityType maxHumidity) {
+		if (minHumidity.compareTo(maxHumidity) > 0) throw new IllegalArgumentException(INVALID_RANGE);
 		this.minHumidity = minHumidity;
 		this.maxHumidity = maxHumidity;
 	}

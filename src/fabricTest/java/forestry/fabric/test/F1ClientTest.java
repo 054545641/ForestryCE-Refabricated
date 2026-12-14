@@ -12,6 +12,7 @@ import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.CreativeModeTabs;
 
 import java.util.HashSet;
@@ -63,7 +64,7 @@ public final class F1ClientTest implements FabricClientGameTest {
                 if (name.equals("lepidopterology") && !net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("forestrybutterflies")) continue;
                 context.runOnClient(client -> {
                     var tab = net.minecraft.core.registries.BuiltInRegistries.CREATIVE_MODE_TAB.getValue(F1RegistrationTests.id(name));
-                    F1RegistrationTests.require(((net.fabricmc.fabric.api.client.creativetab.v1.FabricCreativeModeInventoryScreen) client.gui.screen()).setSelectedTab(tab), "Could not select genetic creative tab");
+                    selectTab((FabricCreativeModeInventoryScreen) client.gui.screen(), tab);
                 });
                 context.waitTicks(5);
                 context.takeScreenshot("forestry-species-" + name);
@@ -98,13 +99,18 @@ public final class F1ClientTest implements FabricClientGameTest {
         }
     }
 
+    private static void selectTab(FabricCreativeModeInventoryScreen screen, CreativeModeTab tab) {
+        // Without butterflies, arboriculture is already selected. Fabric returns false for a no-op.
+        screen.setSelectedTab(tab);
+        F1RegistrationTests.require(screen.getSelectedTab() == tab, "Could not select creative tab " + tab.getDisplayName().getString());
+    }
+
     private static void verifyTreeCreativeScreens(ClientGameTestContext context) {
         for (var stage : TreeLifeStage.values()) {
             context.runOnClient(client -> {
                 var screen = (FabricCreativeModeInventoryScreen) client.gui.screen();
-                F1RegistrationTests.require(screen.setSelectedTab(BuiltInRegistries.CREATIVE_MODE_TAB.getValue(F1RegistrationTests.id("arboriculture"))),
-                    "Could not select the arboriculture creative tab");
-                F1RegistrationTests.require(screen.setSelectedTab(CreativeModeTabs.searchTab()), "Could not select the native creative search tab");
+                selectTab(screen, BuiltInRegistries.CREATIVE_MODE_TAB.getValue(F1RegistrationTests.id("arboriculture")));
+                selectTab(screen, CreativeModeTabs.searchTab());
             });
             context.getInput().typeChars(stage.itemId().toString());
             context.waitTicks(5);

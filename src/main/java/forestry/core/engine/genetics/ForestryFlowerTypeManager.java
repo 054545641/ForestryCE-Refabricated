@@ -9,9 +9,11 @@ import com.google.common.collect.ImmutableMap;
 
 import net.minecraft.resources.Identifier;
 
+import forestry.api.ForestryTags;
 import forestry.api.apiculture.ForestryFlowerTypes;
 import forestry.api.apiculture.IFlowerType;
 import forestry.api.core.genetics.IFlowerTypeManager;
+import forestry.core.engine.genetics.flowers.TagFlowerType;
 
 /**
  * The live flower types. Owned by base rather than by apiculture because both bees and butterflies
@@ -34,8 +36,15 @@ public class ForestryFlowerTypeManager implements IFlowerTypeManager {
 
 	@Override
 	public IFlowerType getFlowerTypeSafe(Identifier id) {
-		IFlowerType type = this.flowerTypes.get().get(id);
-		return type != null ? type : this.flowerTypes.get().get(ForestryFlowerTypes.VANILLA);
+		var current = this.flowerTypes.get();
+		IFlowerType type = current.get(id);
+		if (type == null) type = current.get(ForestryFlowerTypes.VANILLA);
+		return type != null ? type : Fallback.VANILLA;
+	}
+
+	// The ordinary vanilla definition is itself data-driven. Never insert a temporary fallback into the registry.
+	private static final class Fallback {
+		static final IFlowerType VANILLA = new TagFlowerType(ForestryTags.Blocks.VANILLA_FLOWERS, true);
 	}
 
 	@Override

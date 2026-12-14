@@ -4,6 +4,7 @@ import forestry.api.core.ForestryError;
 import forestry.api.core.IErrorLogic;
 import forestry.core.engine.circuits.IMachineUpgradable;
 import forestry.core.platform.network.IStreamableGui;
+import forestry.core.platform.recipes.RecipeManagers;
 import forestry.core.platform.render.TankRenderInfo;
 import forestry.core.content.energy.EnergyHelper;
 import forestry.core.content.energy.EnergyTransferMode;
@@ -11,8 +12,11 @@ import forestry.core.content.energy.ForestryEnergyStorage;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.world.item.crafting.RecipeHolder;
+import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
@@ -49,18 +53,23 @@ public abstract class TilePowered extends TileBase implements IRenderableTile, I
 	// the number of steps that this tile has had no power
 	private int noPowerTime = 0;
 	private String workRecipe = "";
+	private String workRecipeType = "";
+	private final RecipeType<?>[] workTypes;
+	private int warnedRevision = -1;
+	private boolean migrationPendingSave;
 	private boolean worldWorkScheduled;
 	private long processingSeed = net.minecraft.world.level.levelgen.RandomSupport.generateUniqueSeed();
-	private record WorkState(int counter, int steps, int energy, String recipe, long seed, boolean scheduled, Object processing) {}
+	private record WorkState(int counter, int steps, int energy, String recipe, String type, long seed, boolean scheduled, Object processing) {}
 	private final CommitParticipant<WorkState> workJournal = new CommitParticipant<>() {
 		@Override protected WorkState createSnapshot() {
-			return new WorkState(workCounter, stepsPerWorkCycle, energyPerWorkCycle, workRecipe, processingSeed, worldWorkScheduled, captureProcessingState());
+			return new WorkState(workCounter, stepsPerWorkCycle, energyPerWorkCycle, workRecipe, workRecipeType, processingSeed, worldWorkScheduled, captureProcessingState());
 		}
 		@Override protected void readSnapshot(WorkState state) {
 			workCounter = state.counter();
 			stepsPerWorkCycle = state.steps();
 			energyPerWorkCycle = state.energy();
 			workRecipe = state.recipe();
+			workRecipeType = state.type();
 			processingSeed = state.seed();
 			worldWorkScheduled = state.scheduled();
 			restoreProcessingState(state.processing());
@@ -95,11 +104,97 @@ public abstract class TilePowered extends TileBase implements IRenderableTile, I
 		return random;
 	}
 
+	private static String typeKey(RecipeHolder<?> holder) {
+		return BuiltInRegistries.RECIPE_TYPE.getKey(holder.value().getType()).toString();
+	}
+
+	/** Pin the first unambiguous path before work can roll back. Reserved batches verify their own terms first. */
+	protected void recoverLegacyWork() {
+		if (this.workTypes.length == 0 || !this.workRecipeType.isEmpty() || this.workRecipe.isEmpty()
+			|| this.level == null || this.level.isClientSide()) return;
+		var holder = savedWork();
+		if (holder != null) bindReservedWork(holder);
+	}
+
+	@Override
+	public void setLevel(Level level) {
+		super.setLevel(level);
+		recoverLegacyWork();
+	}
+
+	protected final boolean hasSavedWorkKey() {
+		return !this.workRecipe.isEmpty() || !this.workRecipeType.isEmpty() || this.workCounter > 0;
+	}
+
+	protected final boolean matchesSavedStepCount(int steps) {
+		return this.workCounter == 0 || this.stepsPerWorkCycle == steps;
+	}
+
+	protected final void bindReservedWork(RecipeHolder<?> holder) {
+		// Keep an enclosing transfer reversible, but do not let an unpowered step undo migration.
+		var transaction = Transaction.getCurrentUnsafe();
+		if (transaction != null) this.workJournal.updateSnapshots(transaction);
+		else this.migrationPendingSave = true; // Chunk attachment is too early to call setChanged().
+		this.workRecipe = holder.id().identifier().toString();
+		this.workRecipeType = typeKey(holder);
+	}
+
+	@Nullable
+	protected RecipeHolder<?> savedWork() {
+		var saved = RecipeManagers.resolveSaved(this.workRecipe, !this.workRecipeType.isEmpty(), this.workTypes);
+		if (saved == null || (!this.workRecipeType.isEmpty() && !this.workRecipeType.equals(typeKey(saved)))) return null;
+		return saved;
+	}
+
+	protected final void warnUnresolvedRecipe(String key) {
+		int revision = RecipeManagers.getRecipeReloads();
+		if (this.warnedRevision != revision) {
+			this.warnedRevision = revision;
+			forestry.Forestry.LOGGER.warn("Paused machine at {}: missing, ambiguous or incompatible saved recipe '{}'", getBlockPos(), key);
+		}
+	}
+
+	protected final boolean hasResolvableWork() {
+		return this.workCounter <= 0 || this.workTypes.length == 0 || savedWork() != null;
+	}
+
+	@Nullable
+	protected final RecipeHolder<?> paidRecipe() {
+		return this.workCounter > 0 ? savedWork() : null;
+	}
+
+	protected final boolean canResumeWork() {
+		if (this.workCounter <= 0 || this.workTypes.length == 0) return true;
+		var saved = savedWork();
+		if (saved == null) {
+			warnUnresolvedRecipe(this.workRecipe);
+			getErrorLogic().setCondition(true, ForestryError.NO_RECIPE);
+			return false;
+		}
+		this.workRecipe = saved.id().identifier().toString();
+		this.workRecipeType = typeKey(saved);
+		return true;
+	}
+
+	/** Validate data pack and addon step counts before multiplying into the persisted int fields. */
+	protected final boolean configureWork(RecipeHolder<?> holder, int units, int stepsPerUnit, int energyPerUnit) {
+		if (units <= 0 || units > Integer.MAX_VALUE / Math.max(stepsPerUnit, energyPerUnit)) return false;
+		return configureWork(holder, units * stepsPerUnit, units * energyPerUnit);
+	}
+
+	protected final boolean configureWork(RecipeHolder<?> holder, int steps, int energy) {
+		if (!canResumeWork()) return false;
+		configureWork(holder.id().identifier().toString(), steps, energy);
+		this.workRecipeType = typeKey(holder);
+		return true;
+	}
+
 	/** Stable recipe identity preserves paid progress on reload, but resets it when the recipe changes. */
 	protected final void configureWork(String recipe, int steps, int energy) {
 		if (!this.workRecipe.equals(recipe) || this.stepsPerWorkCycle != Math.max(1, steps)
 			|| this.energyPerWorkCycle != EnergyHelper.scaleForDifficulty(energy)) this.workCounter = 0;
 		this.workRecipe = recipe;
+		this.workRecipeType = "";
 		this.stepsPerWorkCycle = Math.max(1, steps);
 		setEnergyPerWorkCycle(energy);
 	}
@@ -120,7 +215,12 @@ public abstract class TilePowered extends TileBase implements IRenderableTile, I
 	}
 
 	protected TilePowered(BlockEntityType<?> type, BlockPos pos, BlockState state, int maxTransfer, int capacity) {
+		this(type, pos, state, maxTransfer, capacity, new RecipeType<?>[0]);
+	}
+
+	protected TilePowered(BlockEntityType<?> type, BlockPos pos, BlockState state, int maxTransfer, int capacity, RecipeType<?>... workTypes) {
 		super(type, pos, state);
+		this.workTypes = workTypes;
 
 		this.energyStorage = EnergyHelper.createStorage(maxTransfer, capacity, EnergyTransferMode.RECEIVE, this::setChanged);
 
@@ -172,6 +272,10 @@ public abstract class TilePowered extends TileBase implements IRenderableTile, I
 	public void serverTick(Level level, BlockPos pos, BlockState state) {
 		super.serverTick(level, pos, state);
 
+		if (this.migrationPendingSave) {
+			this.migrationPendingSave = false;
+			setChanged();
+		}
 		if (!updateOnInterval(TICKS_PER_STEP)) {
 			return;
 		}
@@ -181,6 +285,7 @@ public abstract class TilePowered extends TileBase implements IRenderableTile, I
 		boolean disabled = isRedstoneActivated();
 		errorLogic.setCondition(disabled, ForestryError.DISABLED_BY_REDSTONE);
 		if (disabled) {
+			recoverLegacyWork();
 			return;
 		}
 		processWorkStep();
@@ -189,6 +294,7 @@ public abstract class TilePowered extends TileBase implements IRenderableTile, I
 	/** One paid step, including final conversion, is atomic with a caller's transaction. */
 	public final boolean processWorkStep() {
 		if (this.worldWorkScheduled) return false;
+		recoverLegacyWork();
 		try (var transaction = beginWorkTransaction()) {
 			if (!hasWork()) return false;
 			int steps = Math.max(1, getStepsPerWorkCycle());
@@ -226,6 +332,7 @@ public abstract class TilePowered extends TileBase implements IRenderableTile, I
 
 	@Override
 	protected void saveAdditional(ValueOutput output) {
+		recoverLegacyWork();
 		CompoundTag nbt = new CompoundTag();
 		HolderLookup.Provider registries = this.level != null ? this.level.registryAccess() : net.minecraft.core.RegistryAccess.EMPTY;
 		super.saveAdditional(output);
@@ -234,6 +341,7 @@ public abstract class TilePowered extends TileBase implements IRenderableTile, I
 		output.putInt("WorkSteps", this.stepsPerWorkCycle);
 		output.putInt("WorkEnergy", this.energyPerWorkCycle);
 		output.putString("WorkRecipe", this.workRecipe);
+		if (!this.workRecipeType.isEmpty()) output.putString("WorkRecipeType", this.workRecipeType);
 		output.putLong("ProcessingSeed", this.processingSeed);
 
 		ValueIOUtil.mergeInto(output, nbt);
@@ -252,6 +360,9 @@ public abstract class TilePowered extends TileBase implements IRenderableTile, I
 		this.stepsPerWorkCycle = Math.max(1, input.getIntOr("WorkSteps", this.stepsPerWorkCycle));
 		this.energyPerWorkCycle = Math.max(0, input.getIntOr("WorkEnergy", this.energyPerWorkCycle));
 		this.workRecipe = input.getStringOr("WorkRecipe", "");
+		this.workRecipeType = input.getStringOr("WorkRecipeType", "");
+		this.migrationPendingSave = false;
+		this.warnedRevision = -1;
 		this.processingSeed = input.getLongOr("ProcessingSeed", this.processingSeed);
 	}
 

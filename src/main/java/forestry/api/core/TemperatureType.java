@@ -4,6 +4,9 @@ import com.mojang.serialization.Codec;
 
 import forestry.api.ForestryTags;
 import forestry.api.client.ForestrySprites;
+import io.netty.buffer.ByteBuf;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.resources.Identifier;
 import net.minecraft.tags.TagKey;
 import net.minecraft.util.Mth;
@@ -12,6 +15,7 @@ import net.minecraft.world.level.biome.Biome;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Function;
 
 /**
  * Many things Forestry use temperature and humidity of a biome to determine whether they can or how they can work or spawn at a given location.
@@ -27,7 +31,11 @@ public enum TemperatureType implements StringRepresentable {
 	HELLISH(ForestryTags.Biomes.HELLISH_TEMPERATURE, ForestrySprites.HABITAT_NETHER, 0x81032d);
 
 	public static final List<TemperatureType> VALUES = List.of(values());
-	public static final Codec<TemperatureType> CODEC = StringRepresentable.fromEnum(TemperatureType::values);
+	private static final Function<String, TemperatureType> BY_NAME = StringRepresentable.createNameLookup(values());
+	public static final Codec<TemperatureType> CODEC = new StringRepresentable.EnumCodec<>(values(),
+		name -> BY_NAME.apply(name.toLowerCase(Locale.ROOT)));
+	public static final StreamCodec<ByteBuf, TemperatureType> STREAM_CODEC =
+		ByteBufCodecs.idMapper(VALUES::get, TemperatureType::ordinal);
 
 	public final TagKey<Biome> tag;
 	public final Identifier iconTexture;

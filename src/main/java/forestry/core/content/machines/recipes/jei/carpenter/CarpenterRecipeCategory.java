@@ -80,8 +80,7 @@ public class CarpenterRecipeCategory extends ForestryRecipeCategory<ICarpenterRe
 			.setFluidRenderer(forestry.api.core.fluids.FluidUnits.fromMilliBuckets(10000), false, 16, 58)
 			.setOverlay(this.tankOverlay, 0, 0);
 
-		FluidVolume fluidResource = recipe.getInputFluid();
-		if (!fluidResource.isEmpty()) {
+		for (FluidVolume fluidResource : recipe.getFluidIngredient().candidates()) {
 			tankSlot.add(fluidResource.getFluid(), fluidResource.getAmount(), fluidResource.variant().getComponentsPatch());
 		}
 	}

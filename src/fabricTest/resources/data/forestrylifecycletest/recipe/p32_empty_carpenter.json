@@ -1,0 +1,23 @@
+{
+  "type": "forestry:carpenter",
+  "processing_steps": 2,
+  "fluid_ingredient": {
+    "amount": 50,
+    "ingredient": {
+      "tag": "forestrylifecycletest:p32_empty"
+    }
+  },
+  "recipe": {
+    "type": "minecraft:crafting_shaped",
+    "pattern": [
+      "XX"
+    ],
+    "key": {
+      "X": "minecraft:prismarine_shard"
+    },
+    "result": {
+      "id": "minecraft:emerald",
+      "count": 2
+    }
+  }
+}

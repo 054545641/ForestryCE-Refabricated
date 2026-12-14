@@ -1,8 +1,8 @@
 package forestry.core.content.machines.recipes;
 
+import java.util.Optional;
 import forestry.api.core.machines.IForestryRecipe;
 import com.google.common.base.Preconditions;
-import com.mojang.serialization.Codec;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import forestry.api.core.machines.IFabricatorSmeltingRecipe;
@@ -19,19 +19,21 @@ import net.minecraft.world.item.crafting.RecipeType;
 import forestry.api.core.fluids.FluidVolume;
 import forestry.api.core.fluids.FluidTemplate;
 
-public class FabricatorSmeltingRecipe implements IFabricatorSmeltingRecipe {
+public class FabricatorSmeltingRecipe extends MachineRecipe implements IFabricatorSmeltingRecipe {
 	private static final MapCodec<FabricatorSmeltingRecipe> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
-		Identifier.CODEC.fieldOf("id").forGetter(FabricatorSmeltingRecipe::getId),
-		Ingredient.CODEC.fieldOf("resource").forGetter(FabricatorSmeltingRecipe::getInput),
-		FluidTemplate.CODEC.fieldOf("product").forGetter(r -> r.product),
-		Codec.INT.fieldOf("melting").forGetter(FabricatorSmeltingRecipe::getMeltingPoint)
+		LEGACY_ID.forGetter(recipe -> Optional.empty()),
+		field(Ingredient.CODEC, "ingredient", "resource").forGetter(FabricatorSmeltingRecipe::getInput),
+		field(FluidTemplate.CODEC, "result_fluid", "product").forGetter(r -> r.product),
+		field(POSITIVE, "melting_point", "melting").forGetter(FabricatorSmeltingRecipe::getMeltingPoint)
 	).apply(instance, FabricatorSmeltingRecipe::new));
-	private static final StreamCodec<RegistryFriendlyByteBuf, FabricatorSmeltingRecipe> STREAM_CODEC = StreamCodec.of(
-		NetworkCodecs::toNetwork,
-		NetworkCodecs::fromNetwork
+	private static final StreamCodec<RegistryFriendlyByteBuf, FabricatorSmeltingRecipe> STREAM_CODEC = StreamCodec.composite(
+		WIRE_ID, FabricatorSmeltingRecipe::legacyId,
+		Ingredient.CONTENTS_STREAM_CODEC, FabricatorSmeltingRecipe::getInput,
+		FluidTemplate.STREAM_CODEC, recipe -> recipe.product,
+		ByteBufCodecs.VAR_INT, FabricatorSmeltingRecipe::getMeltingPoint,
+		FabricatorSmeltingRecipe::new
 	);
 
-	private final Identifier id;
 	private final Ingredient resource;
 	private final FluidTemplate product;
 	private final int meltingPoint;
@@ -41,12 +43,15 @@ public class FabricatorSmeltingRecipe implements IFabricatorSmeltingRecipe {
 	}
 
 	public FabricatorSmeltingRecipe(Identifier id, Ingredient resource, FluidTemplate molten, int meltingPoint) {
-		Preconditions.checkNotNull(id, "Recipe identifier cannot be null");
+		this(Optional.of(id), resource, molten, meltingPoint);
+	}
+
+	private FabricatorSmeltingRecipe(Optional<Identifier> id, Ingredient resource, FluidTemplate molten, int meltingPoint) {
+		super(id);
 		Preconditions.checkNotNull(resource);
 		Preconditions.checkArgument(!resource.isEmpty());
 		Preconditions.checkNotNull(molten);
 
-		this.id = id;
 		this.resource = resource;
 		this.product = molten;
 		this.meltingPoint = meltingPoint;
@@ -73,11 +78,6 @@ public class FabricatorSmeltingRecipe implements IFabricatorSmeltingRecipe {
 	}
 
 	@Override
-	public Identifier getId() {
-		return this.id;
-	}
-
-	@Override
 	public RecipeSerializer<? extends IForestryRecipe> getSerializer() {
 		return FactoryRecipeTypes.FABRICATOR_SMELTING.serializer();
 	}
@@ -88,23 +88,4 @@ public class FabricatorSmeltingRecipe implements IFabricatorSmeltingRecipe {
 	}
 
 	public static final RecipeSerializer<FabricatorSmeltingRecipe> SERIALIZER = new RecipeSerializer<>(CODEC, STREAM_CODEC);
-
-	private static class NetworkCodecs {
-
-		private static FabricatorSmeltingRecipe fromNetwork(RegistryFriendlyByteBuf buffer) {
-			Identifier recipeId = Identifier.STREAM_CODEC.decode(buffer);
-			Ingredient resource = Ingredient.CONTENTS_STREAM_CODEC.decode(buffer);
-			FluidTemplate product = FluidTemplate.STREAM_CODEC.decode(buffer);
-			int meltingPoint = ByteBufCodecs.VAR_INT.decode(buffer);
-
-			return new FabricatorSmeltingRecipe(recipeId, resource, product, meltingPoint);
-		}
-
-		private static void toNetwork(RegistryFriendlyByteBuf buffer, FabricatorSmeltingRecipe recipe) {
-			Identifier.STREAM_CODEC.encode(buffer, recipe.id);
-			Ingredient.CONTENTS_STREAM_CODEC.encode(buffer, recipe.resource);
-			FluidTemplate.STREAM_CODEC.encode(buffer, recipe.product);
-			ByteBufCodecs.VAR_INT.encode(buffer, recipe.meltingPoint);
-		}
-	}
 }

@@ -28,6 +28,7 @@
     "forestry/arboriculture/client/SignEditorTexture.java",
     "forestry/core/platform/recipes/ExactComponentIngredient.java",
     "forestry/core/platform/mixin/VillagerGiftMixin.java",
+    "forestry/core/platform/mixin/CreativeTabParametersMixin.java",
     "forestry/core/platform/compat/jade/ForestryJadePlugin.java",
     "forestry/core/platform/compat/jade/ForestryJadeData.java",
     "forestry/core/platform/client/compat/ForestryJadeTooltip.java",

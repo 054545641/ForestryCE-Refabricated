@@ -1,0 +1,25 @@
+{
+  "type": "forestry:fabricator",
+  "fluid_ingredient": {
+    "amount": 75,
+    "ingredient": {
+      "tag": "forestrylifecycletest:p32_inputs",
+      "components": {
+        "minecraft:custom_data": {
+          "quality": 2
+        }
+      }
+    }
+  },
+  "recipe": {
+    "type": "minecraft:crafting_shapeless",
+    "ingredients": [
+      "minecraft:prismarine_shard",
+      "minecraft:echo_shard"
+    ],
+    "result": {
+      "id": "minecraft:amethyst_shard",
+      "count": 3
+    }
+  }
+}

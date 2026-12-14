@@ -1,0 +1,12 @@
+{
+  "type": "forestry:hygroregulator",
+  "input_fluid": {
+    "amount": 5,
+    "ingredient": {
+      "tag": "forestrylifecycletest:p32_inputs"
+    }
+  },
+  "retain_time": 3,
+  "humidity_steps": -1,
+  "temperature_steps": 2
+}

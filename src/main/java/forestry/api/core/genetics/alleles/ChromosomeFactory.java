@@ -50,10 +50,20 @@ public final class ChromosomeFactory {
 	 * @param dominant  Reads the default dominance of a resolved value.
 	 */
 	public static <R> IChromosome<Identifier> referenceChromosome(Identifier id, Function<Identifier, R> get, Predicate<R> dominant) {
+		return referenceChromosome(id, get, dominant, get);
+	}
+
+	static <R> IChromosome<Identifier> referenceChromosome(Identifier id, Function<Identifier, R> get, Predicate<R> dominant,
+			Function<Identifier, R> stored) {
 		IChromosome.IReferenceResolver<R> resolver = new IChromosome.IReferenceResolver<>() {
 			@Override
 			public R get(Identifier refId) {
 				return get.apply(refId);
+			}
+
+			@Override
+			public R getForGenome(Identifier refId) {
+				return stored.apply(refId);
 			}
 
 			@Override

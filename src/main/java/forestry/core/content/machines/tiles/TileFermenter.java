@@ -10,7 +10,6 @@ import forestry.api.core.ForestryError;
 import forestry.api.core.IErrorLogic;
 import forestry.api.core.machines.fuels.FermenterFuel;
 import forestry.api.core.machines.IFermenterRecipe;
-import forestry.api.core.machines.IVariableFermentable;
 import forestry.core.platform.config.Constants;
 import forestry.core.platform.fluids.FilteredTank;
 import forestry.core.platform.fluids.FluidHelper;
@@ -20,23 +19,30 @@ import forestry.core.platform.render.TankRenderInfo;
 import forestry.core.platform.tile.ILiquidTankTile;
 import forestry.core.platform.tile.TilePowered;
 import forestry.core.platform.util.RecipeUtils;
+import forestry.core.platform.recipes.RecipeManagers;
+import forestry.core.content.machines.features.FactoryRecipeTypes;
 import forestry.core.content.machines.blocks.BlockFactoryPlain;
 import forestry.core.content.machines.features.FactoryTiles;
 import forestry.core.content.machines.gui.ContainerFermenter;
 import forestry.core.content.machines.inventory.InventoryFermenter;
+import forestry.core.content.machines.recipes.FermenterRecipe;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.world.WorldlyContainer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.material.Fluid;
+import net.minecraft.world.level.material.Fluids;
 import forestry.api.core.fluids.FluidVolume;
 import net.fabricmc.fabric.api.transfer.v1.storage.SlottedStorage;
 import net.fabricmc.fabric.api.transfer.v1.fluid.FluidVariant;
@@ -53,28 +59,31 @@ public class TileFermenter extends TilePowered implements WorldlyContainer, ILiq
 	private final TankManager tankManager;
 
 	@Nullable
-	private IFermenterRecipe currentRecipe;
+	private RecipeHolder<IFermenterRecipe> currentRecipe;
 	private float currentResourceModifier;
 	private int fermentationTime = 0;
 	private int fermentationTotalTime = 0;
+	private int outputProcessed;
 	private int fuelBurnTime = 0;
 	private int fuelTotalTime = 0;
 	private int fuelCurrentFerment = 0;
 	@Nullable
-	private net.minecraft.resources.Identifier activeRecipe;
-	private record ProcessingState(IFermenterRecipe recipe, net.minecraft.resources.Identifier active, float modifier,
-		int time, int total, int fuel, int fuelTotal, int perCycle) {}
+	private Batch batch;
+	private record Batch(String key, boolean pathKey, @Nullable CompoundTag signature, FluidVolume input) {}
+	private record ProcessingState(RecipeHolder<IFermenterRecipe> recipe, Batch active, float modifier,
+		int time, int total, int processed, int fuel, int fuelTotal, int perCycle) {}
 	@Override protected Object captureProcessingState() {
-		return new ProcessingState(this.currentRecipe, this.activeRecipe, this.currentResourceModifier,
-			this.fermentationTime, this.fermentationTotalTime, this.fuelBurnTime, this.fuelTotalTime, this.fuelCurrentFerment);
+		return new ProcessingState(this.currentRecipe, this.batch, this.currentResourceModifier,
+			this.fermentationTime, this.fermentationTotalTime, this.outputProcessed, this.fuelBurnTime, this.fuelTotalTime, this.fuelCurrentFerment);
 	}
 	@Override protected void restoreProcessingState(Object value) {
 		var previous = (ProcessingState) value;
 		this.currentRecipe = previous.recipe();
-		this.activeRecipe = previous.active();
+		this.batch = previous.active();
 		this.currentResourceModifier = previous.modifier();
 		this.fermentationTime = previous.time();
 		this.fermentationTotalTime = previous.total();
+		this.outputProcessed = previous.processed();
 		this.fuelBurnTime = previous.fuel();
 		this.fuelTotalTime = previous.fuelTotal();
 		this.fuelCurrentFerment = previous.perCycle();
@@ -86,15 +95,23 @@ public class TileFermenter extends TilePowered implements WorldlyContainer, ILiq
 	}
 
 	public TileFermenter(BlockPos pos, BlockState state) {
-		super(FactoryTiles.FERMENTER.tileType(), pos, state, 2000, 80000);
+		super(FactoryTiles.FERMENTER.tileType(), pos, state, 2000, 80000, FactoryRecipeTypes.FERMENTER.type());
 		setEnergyPerWorkCycle(4200);
 		setInternalInventory(new InventoryFermenter(this));
 
-		this.resourceTank = new FilteredTank(Constants.PROCESSOR_TANK_CAPACITY, true, false).setFilter(FluidRecipeFilter.FERMENTER_INPUT);
+		this.resourceTank = FluidRecipeFilter.FERMENTER_INPUT.applyTo(new FilteredTank(Constants.PROCESSOR_TANK_CAPACITY, true, false),
+			this::acceptsBatchFluid);
 		this.productTank = new FilteredTank(Constants.PROCESSOR_TANK_CAPACITY, false, true).setFilter(FluidRecipeFilter.FERMENTER_OUTPUT);
 
 		// only finished product may leave through automation
 		this.tankManager = new TankManager(this, this.resourceTank, this.productTank);
+	}
+
+	private boolean acceptsBatchFluid(FluidVolume fluid) {
+		if (this.batch == null) return true;
+		// The input tank cannot be drained by automation. Never let a refill guess the reserved variant.
+		if (this.batch.input().isEmpty()) recoverLegacyWork();
+		return !this.batch.input().isEmpty() && FluidVolume.isSameFluidSameComponents(fluid, this.batch.input());
 	}
 
 	@Override
@@ -108,7 +125,12 @@ public class TileFermenter extends TilePowered implements WorldlyContainer, ILiq
 		compoundNBT.putInt("FuelBurnTime", this.fuelBurnTime);
 		compoundNBT.putInt("FuelTotalTime", this.fuelTotalTime);
 		compoundNBT.putInt("FuelCurrentFerment", this.fuelCurrentFerment);
-		if (this.activeRecipe != null) output.putString("ActiveRecipe", this.activeRecipe.toString());
+		if (this.batch != null) {
+			if (this.outputProcessed != 0) output.putInt("FermentationOutputProcessed", this.outputProcessed);
+			output.putString("ActiveRecipe", this.batch.key());
+			if (this.batch.pathKey()) output.putBoolean("ActiveRecipeKey", true);
+			if (this.batch.signature() != null) output.store("ActiveRecipeSignature", CompoundTag.CODEC, this.batch.signature());
+		}
 		output.putFloat("ResourceModifier", this.currentResourceModifier);
 
         this.tankManager.write(output);
@@ -128,11 +150,18 @@ public class TileFermenter extends TilePowered implements WorldlyContainer, ILiq
         this.fuelTotalTime = compoundNBT.getIntOr("FuelTotalTime", 0);
         this.fuelCurrentFerment = compoundNBT.getIntOr("FuelCurrentFerment", 0);
 		String active = input.getStringOr("ActiveRecipe", "");
-		this.activeRecipe = this.fermentationTime > 0 && !active.isEmpty() ? net.minecraft.resources.Identifier.tryParse(active) : null;
+		var signature = input.read("ActiveRecipeSignature", CompoundTag.CODEC).orElse(null);
+		var fluid = signature == null ? FluidVolume.EMPTY : signature.getCompound("Fluid")
+			.flatMap(tag -> FluidVolume.CODEC.parse(registries.createSerializationContext(NbtOps.INSTANCE), tag).result())
+			.orElse(FluidVolume.EMPTY);
+		this.batch = this.fermentationTime > 0 ? new Batch(active, input.getBooleanOr("ActiveRecipeKey", false), signature, fluid) : null;
+		// Old saves have already dispensed their rounded cycles. Start accounting at the remaining input.
+		this.outputProcessed = this.batch == null ? 0 : input.getIntOr("FermentationOutputProcessed", 0);
 		this.currentResourceModifier = input.getFloatOr("ResourceModifier", 1.0f);
 		this.currentRecipe = null;
 
-        this.tankManager.read(compoundNBT, registries);
+		this.tankManager.read(compoundNBT, registries);
+		recoverLegacyWork();
 	}
 
 	@Override
@@ -186,19 +215,26 @@ public class TileFermenter extends TilePowered implements WorldlyContainer, ILiq
 
 	@Override
 	public boolean workCycle() {
-		if (this.currentRecipe == null) {
-			return false;
-		}
+		if (this.currentRecipe == null || RecipeUtils.getRecipeMap().byKey(this.currentRecipe.id()) != this.currentRecipe) return false;
+		var recipe = this.currentRecipe.value();
+		if (recipe.getOutput() == Fluids.EMPTY) return false;
+		var available = this.resourceTank.getFluid();
+		var fluid = resolveInput(recipe, available);
+		if (fluid.isEmpty()) return false;
+		// Recheck the start threshold before reserving an item, never on an already paid batch.
+		if (this.batch == null ? available.amount() < fluid.amount() : !this.batch.input().equals(fluid)) return false;
 
 		try (var tx = beginWorkTransaction()) {
 			if (this.fermentationTime <= 0) {
 				ItemStack resource = getItem(InventoryFermenter.SLOT_RESOURCE);
-				if (this.currentRecipe.getInputItem().isPresent()) {
-					if (!this.currentRecipe.getInputItem().get().test(resource) || getTransferHandler().getSlot(InventoryFermenter.SLOT_RESOURCE).extract(ItemVariant.of(resource), 1, tx) != 1) return false;
+				float modifier = RecipeUtils.fermentationModifier(resource);
+				if (FermenterRecipe.outputMilliBuckets(recipe.getFermentationValue(), recipe.getModifier(), modifier) <= 0) return false;
+				if (recipe.getInputItem().isPresent()) {
+					if (!recipe.getInputItem().get().test(resource) || getTransferHandler().getSlot(InventoryFermenter.SLOT_RESOURCE).extract(ItemVariant.of(resource), 1, tx) != 1) return false;
 				}
-				this.currentResourceModifier = determineResourceMod(resource);
-				this.fermentationTotalTime = this.fermentationTime = this.currentRecipe.getFermentationValue();
-				this.activeRecipe = this.currentRecipe.getId();
+				this.currentResourceModifier = modifier;
+				this.fermentationTotalTime = this.fermentationTime = recipe.getFermentationValue();
+				this.batch = describeBatch(this.currentRecipe);
 			}
 			if (this.fuelBurnTime <= 0) {
 				ItemStack fuel = getItem(InventoryFermenter.SLOT_FUEL);
@@ -209,40 +245,110 @@ public class TileFermenter extends TilePowered implements WorldlyContainer, ILiq
 			}
 			int fermented = Math.min(this.fermentationTime, this.fuelCurrentFerment);
 			if (fermented <= 0) return false;
-			int productAmount = Math.round(fermented * this.currentRecipe.getModifier() * this.currentResourceModifier);
-			FluidVolume product = FluidVolume.milliBuckets(this.currentRecipe.getOutput(), productAmount);
+			var output = cycleOutput(recipe, this.currentResourceModifier, fermented);
+			if (output.milliBuckets() < 0) return false;
+			FluidVolume product = FluidVolume.milliBuckets(recipe.getOutput(), output.milliBuckets());
 			if (!product.isEmpty() && this.productTank.insertInternal(product.variant(), product.amount(), tx) != product.amount()) return false;
-			if (this.resourceTank.extractInternal(this.currentRecipe.getInputFluid().variant(), FluidUnits.fromMilliBuckets(fermented), tx) != FluidUnits.fromMilliBuckets(fermented)) return false;
+			if (this.resourceTank.extractInternal(fluid.variant(), FluidUnits.fromMilliBuckets(fermented), tx) != FluidUnits.fromMilliBuckets(fermented)) return false;
 			this.fuelBurnTime--;
 			this.fermentationTime -= fermented;
 			boolean complete = this.fermentationTime <= 0;
+			this.outputProcessed = complete ? 0 : output.processed();
 			if (complete) {
 				this.currentRecipe = null;
-				this.activeRecipe = null;
+				this.batch = null;
 			}
 			tx.commit();
 			return complete;
 		}
 	}
 
+	private FermenterRecipe.CycleOutput cycleOutput(IFermenterRecipe recipe, float modifier, int fermented) {
+		int processed = this.outputProcessed;
+		if (processed > recipe.getFermentationValue() - this.fermentationTime) processed = -1;
+		return FermenterRecipe.cycleOutput(processed, fermented, recipe.getModifier(), modifier);
+	}
+
+	// Fuel determines the actual mB consumed each cycle. The signature retains the recipe's declared amount.
+	private static FluidVolume resolveInput(IFermenterRecipe recipe, FluidVolume actual) {
+		return recipe.getFluidIngredient().resolve(actual);
+	}
+
+	private FluidVolume batchInput(IFermenterRecipe recipe) {
+		if (this.batch != null && this.batch.signature() != null) return this.batch.input();
+		var actual = this.resourceTank.getFluid();
+		if (!actual.isEmpty()) return resolveInput(recipe, actual);
+		// A pre-signature save with an empty tank can only be inferred for a single candidate.
+		var candidates = recipe.getFluidIngredient().candidates();
+		return candidates.size() == 1 ? candidates.getFirst() : FluidVolume.EMPTY;
+	}
+
+	// The resource has already been removed. Keep the terms of the batch independently of either ID.
+	private Batch describeBatch(RecipeHolder<IFermenterRecipe> holder) {
+		var recipe = holder.value();
+		var ops = this.level.registryAccess().createSerializationContext(NbtOps.INSTANCE);
+		var terms = new CompoundTag();
+		recipe.getInputItem().ifPresent(item -> terms.put("Item", Ingredient.CODEC.encodeStart(ops, item).getOrThrow()));
+		var input = batchInput(recipe);
+		terms.put("Fluid", FluidVolume.CODEC.encodeStart(ops, input).getOrThrow());
+		terms.putInt("Value", recipe.getFermentationValue());
+		terms.putFloat("Modifier", recipe.getModifier());
+		terms.putString("Output", BuiltInRegistries.FLUID.getKey(recipe.getOutput()).toString());
+		return new Batch(holder.id().identifier().toString(), true, terms, input);
+	}
+
+	@Nullable
+	@Override
+	protected RecipeHolder<?> savedWork() {
+		// Never rewrite just one of the two saved IDs while a reserved batch is paused.
+		if (this.batch == null) return super.savedWork();
+		return this.batch.pathKey() ? resolveBatch() : null;
+	}
+
+	@Override
+	protected void recoverLegacyWork() {
+		if (this.batch == null) {
+			super.recoverLegacyWork();
+			return;
+		}
+		if (this.batch.pathKey() || this.level == null || this.level.isClientSide()) return;
+		var holder = resolveBatch();
+		if (holder != null) {
+			var resolved = describeBatch(holder);
+			bindReservedWork(holder);
+			this.batch = resolved;
+		}
+	}
+
+	@Nullable
+	private RecipeHolder<IFermenterRecipe> resolveBatch() {
+		if (this.level == null) return null;
+		var saved = RecipeManagers.resolveSaved(this.batch.key(), this.batch.pathKey(), FactoryRecipeTypes.FERMENTER);
+		if (saved == null || super.savedWork() != saved || saved.value().getFermentationValue() != this.fermentationTotalTime) return null;
+		var input = batchInput(saved.value());
+		if (input.isEmpty() || !saved.value().getFluidIngredient().resolve(input).equals(input)) return null;
+		if (this.batch.signature() != null) {
+			if (saved != this.currentRecipe && !this.batch.signature().equals(describeBatch(saved).signature())) return null;
+		} else {
+			// P2 did not store a recipe signature. Check the remaining evidence before adopting the new key.
+			var product = this.productTank.getFluid();
+			if (this.batch.pathKey() || (!product.isEmpty() && product.getFluid() != saved.value().getOutput())) return null;
+		}
+		return saved;
+	}
+
 	private void checkRecipe() {
-		if (this.fermentationTime > 0 && this.activeRecipe != null) {
-			var saved = RecipeUtils.getRecipe(this.activeRecipe);
-			this.currentRecipe = saved != null && saved.value() instanceof IFermenterRecipe recipe ? recipe : null;
+		if (this.batch != null) {
+			recoverLegacyWork();
+			this.currentRecipe = this.batch.pathKey() ? resolveBatch() : null;
+			if (this.currentRecipe == null) warnUnresolvedRecipe(this.batch.key());
 			return;
 		}
 
 		ItemStack resource = getItem(InventoryFermenter.SLOT_RESOURCE);
 		FluidVolume fluid = this.resourceTank.getFluid();
 
-		this.currentRecipe = fluid.isEmpty() ? null : RecipeUtils.getFermenterRecipe(RecipeUtils.getRecipeMap(this.level), resource, fluid);
-	}
-
-	private static float determineResourceMod(ItemStack stack) {
-		if (stack.getItem() instanceof IVariableFermentable fermentable) {
-			return fermentable.getFermentationModifier(stack);
-		}
-		return 1.0f;
+		this.currentRecipe = fluid.isEmpty() ? null : RecipeUtils.getFermenterRecipeHolder(RecipeUtils.getRecipeMap(this.level), paidRecipe(), resource, fluid);
 	}
 
 	@Override
@@ -268,26 +374,32 @@ public class TileFermenter extends TilePowered implements WorldlyContainer, ILiq
 	@Override
 	public boolean hasWork() {
 		checkRecipe();
+		if (this.currentRecipe == null) canResumeWork();
+		else if (!configureWork(this.currentRecipe, 4, 4200)) this.currentRecipe = null;
+		var recipe = this.currentRecipe == null ? null : this.currentRecipe.value();
 		FermenterFuel fuel = ForestryDataMaps.FERMENTER_FUELS.get(getItem(InventoryFermenter.SLOT_FUEL).typeHolder());
 		int perCycle = this.fuelBurnTime > 0 ? this.fuelCurrentFerment : fuel == null ? 0 : fuel.fermentPerCycle();
-		int remaining = this.fermentationTime > 0 ? this.fermentationTime : this.currentRecipe == null ? 0 : this.currentRecipe.getFermentationValue();
+		int remaining = this.fermentationTime > 0 ? this.fermentationTime : recipe == null ? 0 : recipe.getFermentationValue();
 		int fermented = Math.min(remaining, perCycle);
 
-		boolean hasRecipe = this.currentRecipe != null;
+		boolean hasRecipe = recipe != null && recipe.getOutput() != Fluids.EMPTY;
 		boolean hasFuel = this.fuelBurnTime > 0 || fuel != null;
-		boolean hasResource = this.fermentationTime > 0 || hasRecipe && (this.currentRecipe.getInputItem().isEmpty() || this.currentRecipe.getInputItem().get().test(getItem(InventoryFermenter.SLOT_RESOURCE)));
+		boolean hasResource = this.fermentationTime > 0 || hasRecipe && (recipe.getInputItem().isEmpty() || recipe.getInputItem().get().test(getItem(InventoryFermenter.SLOT_RESOURCE)));
 		FluidVolume available = this.resourceTank.getFluid();
 		boolean hasFluidVariant = hasRecipe && fermented > 0 && available.getAmount() >= FluidUnits.fromMilliBuckets(fermented)
-			&& FluidVolume.isSameFluidSameComponents(available, this.currentRecipe.getInputFluid());
+			&& recipe.getFluidIngredient().matchesVariant(available)
+			&& (this.batch == null || FluidVolume.isSameFluidSameComponents(available, this.batch.input()));
 		boolean hasFluidSpace = true;
 
 		if (hasRecipe) {
-			configureWork(this.currentRecipe.getId().toString(), 4, 4200);
-			float modifier = this.fermentationTime > 0 ? this.currentResourceModifier : determineResourceMod(getItem(InventoryFermenter.SLOT_RESOURCE));
-			int productAmount = Math.round(fermented * this.currentRecipe.getModifier() * modifier);
-			Fluid output = this.currentRecipe.getOutput();
-			FluidVolume fluidStack = FluidVolume.milliBuckets(output, productAmount);
-			hasFluidSpace = FluidHelper.simulateFill(this.productTank.internal(), fluidStack) == fluidStack.getAmount();
+			float modifier = this.fermentationTime > 0 ? this.currentResourceModifier : RecipeUtils.fermentationModifier(getItem(InventoryFermenter.SLOT_RESOURCE));
+			var output = cycleOutput(recipe, modifier, fermented);
+			hasRecipe = output.milliBuckets() >= 0 && (this.batch != null
+				|| FermenterRecipe.outputMilliBuckets(recipe.getFermentationValue(), recipe.getModifier(), modifier) > 0);
+			if (hasRecipe && output.milliBuckets() > 0) {
+				FluidVolume fluidStack = FluidVolume.milliBuckets(recipe.getOutput(), output.milliBuckets());
+				hasFluidSpace = FluidHelper.simulateFill(this.productTank.internal(), fluidStack) == fluidStack.getAmount();
+			}
 		}
 
 		IErrorLogic errorLogic = getErrorLogic();

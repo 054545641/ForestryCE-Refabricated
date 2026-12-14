@@ -6,6 +6,7 @@ import forestry.api.plugin.IForestryPlugin;
 import forestry.apiimpl.*;
 import forestry.apiimpl.plugin.GeneticRegistration;
 import forestry.apiculture.plugin.ApicultureGenetics;
+import forestry.core.platform.network.packets.PacketPlatformSnapshot;
 import net.minecraft.core.Registry;
 import java.util.*;
 
@@ -59,8 +60,17 @@ public final class FabricDomainBootstrap {
         forestry.api.apiculture.BeeManager.armorApiaristHelper = new forestry.apiculture.apiarist.ArmorApiaristHelper();
         var hives = ((forestry.apiculture.bees.genetics.BeeSpeciesType) types.get(forestry.api.core.genetics.ForestrySpeciesTypes.BEE)).hiveRegistration();
         api.setHiveManager(new forestry.apiculture.hives.HiveManager(hives.buildHives(), hives.commonVillageHives(), hives.rareVillageHives()));
-        net.fabricmc.fabric.api.resource.v1.DataResourceLoader.get().registerReloadListener(GeneticDataLoader.ID, new GeneticDataLoader());
-        net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STARTING.register(FabricDomainBootstrap::applyServer);
+        var loader = net.fabricmc.fabric.api.resource.v1.DataResourceLoader.get();
+        loader.registerReloadListener(GeneticDataLoader.ID, new GeneticDataLoader());
+        loader.addListenerOrdering(net.fabricmc.fabric.api.resource.v1.reloader.ResourceReloaderKeys.Server.RECIPES, GeneticDataLoader.ID);
+        loader.addListenerOrdering(DataMapLoader.ID, GeneticDataLoader.ID);
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STARTING.register(server -> {
+            // The world-specific server configuration becomes available only after initial resource loading.
+            var store = (net.fabricmc.fabric.api.resource.v1.DataResourceStore) server;
+            var genetics = store.getOrThrow(GeneticDataLoader.KEY);
+            PacketPlatformSnapshot.create(store.getOrThrow(DataMapLoader.KEY), genetics, server.registryAccess()).validateSize();
+            GeneticDataLoader.apply(genetics);
+        });
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.END_DATA_PACK_RELOAD.register((server, manager, success) -> { if (success) applyServer(server); });
     }
     private static void applyServer(net.minecraft.server.MinecraftServer server) {

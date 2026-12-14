@@ -1,5 +1,6 @@
 package forestry.core.content.machines.recipes;
 
+import java.util.Optional;
 import forestry.api.core.machines.IForestryRecipe;
 import com.google.common.base.Preconditions;
 import com.mojang.serialization.Codec;
@@ -23,7 +24,7 @@ import forestry.api.core.fluids.FluidVolume;
 
 import java.util.List;
 
-public class SqueezerContainerRecipe implements ISqueezerContainerRecipe {
+public class SqueezerContainerRecipe extends MachineRecipe implements ISqueezerContainerRecipe {
 	// Container recipes have no fluid output at all; this is never serialized (there is no "output" codec field
 	// below), so createFluidVolume() being EMPTY is enough to make TileSqueezer refuse a fluid-fill for these recipes.
 	private static final IFluidProduct NO_FLUID_OUTPUT = new IFluidProduct() {
@@ -39,18 +40,21 @@ public class SqueezerContainerRecipe implements ISqueezerContainerRecipe {
 	};
 
 	private static final MapCodec<SqueezerContainerRecipe> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
-		Identifier.CODEC.fieldOf("id").forGetter(SqueezerContainerRecipe::getId),
-		ItemStackTemplate.CODEC.fieldOf("container").forGetter(r -> r.emptyContainer),
-		Codec.INT.fieldOf("time").forGetter(SqueezerContainerRecipe::getProcessingTime),
+		LEGACY_ID.forGetter(recipe -> Optional.empty()),
+		field(ItemStackTemplate.CODEC, "empty_container", "container").forGetter(r -> r.emptyContainer),
+		field(POSITIVE, "processing_steps", "time").forGetter(SqueezerContainerRecipe::getProcessingTime),
 		ItemStackTemplate.CODEC.fieldOf("remnants").forGetter(r -> r.remnants),
-		Codec.FLOAT.fieldOf("remnantsChance").forGetter(r -> r.remnantsChance)
+		field(Codec.floatRange(0, 1), "remnants_chance", "remnantsChance").forGetter(r -> r.remnantsChance)
 	).apply(instance, SqueezerContainerRecipe::new));
-	private static final StreamCodec<RegistryFriendlyByteBuf, SqueezerContainerRecipe> STREAM_CODEC = StreamCodec.of(
-		NetworkCodecs::toNetwork,
-		NetworkCodecs::fromNetwork
+	private static final StreamCodec<RegistryFriendlyByteBuf, SqueezerContainerRecipe> STREAM_CODEC = StreamCodec.composite(
+		WIRE_ID, SqueezerContainerRecipe::legacyId,
+		ItemStackTemplate.STREAM_CODEC, recipe -> recipe.emptyContainer,
+		ByteBufCodecs.VAR_INT, SqueezerContainerRecipe::getProcessingTime,
+		ItemStackTemplate.STREAM_CODEC, recipe -> recipe.remnants,
+		ByteBufCodecs.FLOAT, SqueezerContainerRecipe::getRemnantsChance,
+		SqueezerContainerRecipe::new
 	);
 
-	private final Identifier id;
 	private final ItemStackTemplate emptyContainer;
 	private final int processingTime;
 	private final ItemStackTemplate remnants;
@@ -61,7 +65,11 @@ public class SqueezerContainerRecipe implements ISqueezerContainerRecipe {
 	}
 
 	public SqueezerContainerRecipe(Identifier id, ItemStackTemplate emptyContainer, int processingTime, ItemStackTemplate remnants, float remnantsChance) {
-		this.id = id;
+		this(Optional.of(id), emptyContainer, processingTime, remnants, remnantsChance);
+	}
+
+	private SqueezerContainerRecipe(Optional<Identifier> id, ItemStackTemplate emptyContainer, int processingTime, ItemStackTemplate remnants, float remnantsChance) {
+		super(id);
 		Preconditions.checkNotNull(emptyContainer);
 		Preconditions.checkNotNull(remnants);
 
@@ -107,11 +115,6 @@ public class SqueezerContainerRecipe implements ISqueezerContainerRecipe {
 	}
 
 	@Override
-	public Identifier getId() {
-		return this.id;
-	}
-
-	@Override
 	public RecipeSerializer<? extends IForestryRecipe> getSerializer() {
 		return FactoryRecipeTypes.SQUEEZER_CONTAINER.serializer();
 	}
@@ -122,25 +125,4 @@ public class SqueezerContainerRecipe implements ISqueezerContainerRecipe {
 	}
 
 	public static final RecipeSerializer<SqueezerContainerRecipe> SERIALIZER = new RecipeSerializer<>(CODEC, STREAM_CODEC);
-
-	private static class NetworkCodecs {
-
-		private static SqueezerContainerRecipe fromNetwork(RegistryFriendlyByteBuf buffer) {
-			Identifier recipeId = Identifier.STREAM_CODEC.decode(buffer);
-			ItemStackTemplate emptyContainer = ItemStackTemplate.STREAM_CODEC.decode(buffer);
-			int processingTime = ByteBufCodecs.VAR_INT.decode(buffer);
-			ItemStackTemplate remnants = ItemStackTemplate.STREAM_CODEC.decode(buffer);
-			float remnantsChance = ByteBufCodecs.FLOAT.decode(buffer);
-
-			return new SqueezerContainerRecipe(recipeId, emptyContainer, processingTime, remnants, remnantsChance);
-		}
-
-		private static void toNetwork(RegistryFriendlyByteBuf buffer, SqueezerContainerRecipe recipe) {
-			Identifier.STREAM_CODEC.encode(buffer, recipe.id);
-			ItemStackTemplate.STREAM_CODEC.encode(buffer, recipe.emptyContainer);
-			ByteBufCodecs.VAR_INT.encode(buffer, recipe.processingTime);
-			ItemStackTemplate.STREAM_CODEC.encode(buffer, recipe.remnants);
-			ByteBufCodecs.FLOAT.encode(buffer, recipe.remnantsChance);
-		}
-	}
 }

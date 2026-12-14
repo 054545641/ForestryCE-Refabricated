@@ -67,11 +67,14 @@ public class BeeChromosomes {
 	 * ButterflyChromosomes.FLOWER_TYPE is this same chromosome, so a butterfly must be able to
 	 * resolve it with no apiculture jar installed.
 	 */
-	public static final IChromosome<Identifier> FLOWER_TYPE = ChromosomeFactory.referenceChromosome(forestry("flower_type"), id -> IForestryApi.INSTANCE.getFlowerTypeManager().getFlowerType(id), IFlowerType::isDominant);
+	public static final IChromosome<Identifier> FLOWER_TYPE = ChromosomeFactory.referenceChromosome(forestry("flower_type"),
+		id -> IForestryApi.INSTANCE.getFlowerTypeManager().getFlowerType(id), IFlowerType::isDominant,
+		id -> IForestryApi.INSTANCE.getFlowerTypeManager().getFlowerTypeSafe(id));
 	/**
 	 * Determines the effect of a bee species. Its range is determined by {@link #TERRITORY}.
 	 */
-	public static final IChromosome<Identifier> EFFECT = ChromosomeFactory.referenceChromosome(forestry("bee_effect"), id -> BEE_TYPE.get().getBeeEffect(id), IBeeEffect::isDominant);
+	public static final IChromosome<Identifier> EFFECT = ChromosomeFactory.referenceChromosome(forestry("bee_effect"),
+		id -> BEE_TYPE.get().getBeeEffect(id), IBeeEffect::isDominant, id -> BEE_TYPE.get().getBeeEffectOrDefault(id));
 	/**
 	 * Determines how fast the hive can pollinate trees and plant flowers. Range is determined by {@link #TERRITORY}.
 	 */

@@ -1,0 +1,11 @@
+{
+  "type": "forestry:fermenter",
+  "ingredient": "minecraft:heart_of_the_sea",
+  "fermentation_value": 250,
+  "result_amount_multiplier": 0.001,
+  "result_fluid": "forestry:biomass",
+  "fluid_ingredient": {
+    "amount": 250,
+    "ingredient": {"fluid": "minecraft:water"}
+  }
+}

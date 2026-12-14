@@ -109,7 +109,7 @@ public interface IGenome {
 	@SuppressWarnings("unchecked")
 	default <R> R resolveActive(IChromosome<Identifier> chromosome) {
 		IChromosome.IReferenceResolver<R> resolver = (IChromosome.IReferenceResolver<R>) Objects.requireNonNull(chromosome.resolver(), () -> "Not a reference chromosome: " + chromosome.id());
-		return resolver.get(getActiveValue(chromosome));
+		return resolver.getForGenome(getActiveValue(chromosome));
 	}
 
 	/**
@@ -120,7 +120,7 @@ public interface IGenome {
 	@SuppressWarnings("unchecked")
 	default <R> R resolveInactive(IChromosome<Identifier> chromosome) {
 		IChromosome.IReferenceResolver<R> resolver = (IChromosome.IReferenceResolver<R>) Objects.requireNonNull(chromosome.resolver(), () -> "Not a reference chromosome: " + chromosome.id());
-		return resolver.get(getInactiveValue(chromosome));
+		return resolver.getForGenome(getInactiveValue(chromosome));
 	}
 
 	/**

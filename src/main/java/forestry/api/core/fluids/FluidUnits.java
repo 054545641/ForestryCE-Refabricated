@@ -1,5 +1,8 @@
 package forestry.api.core.fluids;
 
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.DataResult;
+import forestry.api.core.RecipeCodecs;
 import net.fabricmc.fabric.api.transfer.v1.fluid.FluidConstants;
 
 /** Business recipes and legacy saves use mB; Fabric storage uses exact long droplets. */
@@ -11,6 +14,12 @@ public final class FluidUnits {
     }
 
     private FluidUnits() {}
+
+    /** Zero represents an empty volume. Keep the original NBT widths on write. */
+    public static final Codec<Long> AMOUNT = Codec.of(Codec.LONG, RecipeCodecs.EXACT_LONG.flatMap(value ->
+        value >= 0 ? DataResult.success(value)
+            : DataResult.error(() -> "Expected a non-negative integer fluid amount, got " + value)));
+    public static final Codec<Integer> POSITIVE_INT = RecipeCodecs.POSITIVE_INT;
 
     public static long fromMilliBuckets(long amount) {
         if (amount < 0) throw new IllegalArgumentException("Negative fluid amount");

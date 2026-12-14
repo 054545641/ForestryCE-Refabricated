@@ -6,6 +6,7 @@ import forestry.api.core.IErrorLogic;
 import forestry.api.core.circuits.ForestryCircuitSocketTypes;
 import forestry.api.core.circuits.ICircuitBoard;
 import forestry.api.core.machines.ISmelterRecipe;
+import forestry.core.content.machines.features.FactoryRecipeTypes;
 import forestry.core.content.machines.features.FactoryTiles;
 import forestry.core.content.machines.gui.ContainerSmelter;
 import forestry.core.content.machines.inventory.InventorySmelter;
@@ -16,6 +17,7 @@ import forestry.core.platform.inventory.InventoryAdapter;
 import forestry.core.platform.tile.IItemStackDisplay;
 import forestry.core.platform.tile.TilePowered;
 import forestry.core.platform.util.RecipeUtils;
+import net.fabricmc.fabric.api.transfer.v1.transaction.Transaction;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
@@ -31,6 +33,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ResultContainer;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.item.crafting.RecipeMap;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
@@ -54,16 +57,12 @@ public class TileSmelter extends TilePowered implements WorldlyContainer, ISocke
 
 	@Nullable
 	private ISmelterRecipe currentRecipe;
-	private record ProcessingState(ISmelterRecipe recipe, ItemStack preview) {}
-	@Override protected Object captureProcessingState() { return new ProcessingState(this.currentRecipe, this.craftPreviewInventory.getItem(0).copy()); }
-	@Override protected void restoreProcessingState(Object state) {
-		var previous = (ProcessingState) state;
-		this.currentRecipe = previous.recipe();
-		this.craftPreviewInventory.setItem(0, previous.preview());
-	}
+	// Paid work rolls back with the machine. The preview follows the currently loaded recipes.
+	@Override protected Object captureProcessingState() { return this.currentRecipe; }
+	@Override protected void restoreProcessingState(Object state) { this.currentRecipe = (ISmelterRecipe) state; }
 
 	public TileSmelter(BlockPos pos, BlockState state) {
-		super(FactoryTiles.SMELTER.tileType(), pos, state, 1100, Constants.MACHINE_MAX_ENERGY);
+		super(FactoryTiles.SMELTER.tileType(), pos, state, 1100, Constants.MACHINE_MAX_ENERGY, FactoryRecipeTypes.SMELTER.type());
 
 		this.craftPreviewInventory = new ResultContainer();
 		this.inventory = new InventorySmelter(this);
@@ -132,6 +131,7 @@ public class TileSmelter extends TilePowered implements WorldlyContainer, ISocke
 		CompoundTag compound = ValueIOUtil.toTag(input);
 		HolderLookup.Provider registries = input.lookup();
 		super.loadAdditional(input);
+		this.currentRecipe = null;
 
 		this.sockets.read(compound, registries);
 
@@ -142,6 +142,7 @@ public class TileSmelter extends TilePowered implements WorldlyContainer, ISocke
 				loadMachineUpgrade(chipset);
 			}
 		}
+		recoverLegacyWork();
 	}
 
 	@Override
@@ -212,54 +213,59 @@ public class TileSmelter extends TilePowered implements WorldlyContainer, ISocke
 	// Called by super.serverTick()
 	@Override
 	public boolean hasWork() {
-		checkRecipe();
-
+		ItemStack output = checkRecipeOutput();
 		boolean hasResources = this.inventory.hasResources();
-		boolean hasRecipe = true;
-		boolean canAdd = true;
-
-		if (hasResources) {
-			hasRecipe = this.currentRecipe != null;
-			if (hasRecipe) {
-				if (!this.currentRecipe.getOutput().isEmpty()) {
-					canAdd = this.inventory.addResult(this.currentRecipe.getOutput(), false);
-				}
-			}
-		}
+		boolean hasRecipe = !output.isEmpty();
+		boolean canAdd = hasResources && hasRecipe && this.inventory.addResult(output, false);
 
 		IErrorLogic errorLogic = getErrorLogic();
 		errorLogic.setCondition(!hasResources, ForestryError.NO_RESOURCE);
-		errorLogic.setCondition(!hasRecipe, ForestryError.NO_RECIPE);
-		errorLogic.setCondition(!canAdd, ForestryError.NO_SPACE_INVENTORY);
+		errorLogic.setCondition(hasResources ? !hasRecipe : !hasResolvableWork(), ForestryError.NO_RECIPE);
+		errorLogic.setCondition(hasResources && hasRecipe && !canAdd, ForestryError.NO_SPACE_INVENTORY);
 
-		return hasResources && hasRecipe && canAdd;
+		return canAdd;
 	}
 
 	public boolean checkRecipe() {
+		return !checkRecipeOutput().isEmpty();
+	}
+
+	@Nullable
+	private RecipeHolder<ISmelterRecipe> findRecipe() {
 		RecipeMap manager = RecipeUtils.getRecipeMap();
+		return manager == null ? null : RecipeUtils.getSmelterRecipeHolder(manager, paidRecipe(), this.inventory.getResources());
+	}
 
-		// Look for a recipe if the manager exists
-		if (manager != null) {
-			ISmelterRecipe matchingRecipe = RecipeUtils.getSmelterRecipe(manager, this.inventory.getResources());
+	/** Refresh an open menu without changing machine progress, even when redstone has paused work. */
+	public void refreshCraftPreview() {
+		var holder = hasResolvableWork() ? findRecipe() : null;
+		handleItemStackForDisplay(holder == null ? ItemStack.EMPTY : holder.value().getOutput().copy());
+	}
 
-			// If there is a disparity between the current recipe and the found recipe, update it
-			if (this.currentRecipe != matchingRecipe) {
-				this.currentRecipe = matchingRecipe;
-
-				if (this.currentRecipe != null) {
-					handleItemStackForDisplay(this.currentRecipe.getOutput());
-
-					int recipeTime = this.currentRecipe.getProcessingTime();
-					configureWork(this.currentRecipe.getId().toString(), recipeTime * STEPS_PER_RECIPE_TIME, recipeTime * ENERGY_PER_RECIPE_TIME);
-				} else {
-					this.craftPreviewInventory.clearContent();
-					setStepsPerWorkCycle(0);
-				}
+	private ItemStack checkRecipeOutput() {
+		var holder = findRecipe();
+		ItemStack output = holder == null ? ItemStack.EMPTY : holder.value().getOutput();
+		this.currentRecipe = null;
+		if (holder != null && !output.isEmpty()) {
+			int recipeTime = holder.value().getProcessingTime();
+			if (configureWork(holder, recipeTime, STEPS_PER_RECIPE_TIME, ENERGY_PER_RECIPE_TIME)) {
+				this.currentRecipe = holder.value();
+			} else {
+				output = ItemStack.EMPTY;
 			}
+		} else {
+			canResumeWork();
+		}
+
+		if (!ItemStack.matches(this.craftPreviewInventory.getItem(0), output)) {
+			handleItemStackForDisplay(output.copy());
+			var transaction = Transaction.getCurrentUnsafe();
+			// A caller may have supplied inputs in a nested scope that rolls back before the root commits.
+			if (transaction != null) transaction.getOpenTransaction(0).addOuterCloseCallback(result -> refreshCraftPreview());
 		}
 
 		getErrorLogic().setCondition(this.currentRecipe == null, ForestryError.NO_RECIPE);
-		return this.currentRecipe != null;
+		return output;
 	}
 
 	@Override
@@ -269,8 +275,10 @@ public class TileSmelter extends TilePowered implements WorldlyContainer, ISocke
 		}
 
 		try (var transaction = beginWorkTransaction()) {
+			ItemStack output = this.currentRecipe.getOutput();
+			if (output.isEmpty()) return false;
 			if (!this.inventory.removeResources(this.currentRecipe.getInputs())) return false;
-			if (this.currentRecipe.getOutput().isEmpty() || !this.inventory.addResult(this.currentRecipe.getOutput(), true)) return false;
+			if (!this.inventory.addResult(output, true)) return false;
 			transaction.commit();
 			return true;
 		}

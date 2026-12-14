@@ -2,6 +2,8 @@ package forestry.core.platform.config;
 
 import org.apache.commons.lang3.tuple.Pair;
 
+import java.util.List;
+
 public class ForestryConfig {
 	private static final ConfigSpec CLIENT_SPEC;
 	private static final ConfigSpec SERVER_SPEC;
@@ -74,6 +76,7 @@ public class ForestryConfig {
 		public final ConfigSpec.IntValue legacyFarmsRingSize;
 		// Misc
 		public final ConfigSpec.BooleanValue enableBackpackResupply;
+		public final ConfigSpec.NamespaceListValue preferredResultNamespaces;
 		public final ConfigSpec.BooleanValue spawnTinOre;
 		public final ConfigSpec.BooleanValue spawnApatiteOre;
 		public final ConfigSpec.DoubleValue escritoireBountyMultiplier;
@@ -155,6 +158,9 @@ public class ForestryConfig {
 			this.enableBackpackResupply = builder
 				.comment("Whether backpacks can have their resupply mode enabled, which stocks a player's inventory using blocks from the backpack's inventory.")
 				.define("enable_backpack_resupply", true);
+			this.preferredResultNamespaces = builder
+				.comment("Preferred item namespaces for smelter result tags, in priority order. An empty list disables preferences.")
+				.defineNamespaces("preferred_result_namespaces", List.of("minecraft", "forestry"));
 			this.spawnTinOre = builder
 				.comment("Whether Tin Ore veins generate naturally in the Overworld.")
 				.define("spawn_tin_ore", true);
@@ -190,10 +196,8 @@ public class ForestryConfig {
         }
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STARTING.register(server -> {
             try {
-                // Reset to the installation template for every world before reading its own overrides.
-                SERVER_SPEC.load(directory.resolve("server.json"));
                 var world = server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).resolve("serverconfig");
-                SERVER_SPEC.load(world.resolve("forestry-server.json"), world.resolve("forestry-server.toml"));
+                SERVER_SPEC.loadWorld(directory.resolve("server.json"), world.resolve("forestry-server.json"), world.resolve("forestry-server.toml"));
             } catch (java.io.IOException error) {
                 throw new IllegalStateException("Cannot load world Forestry configuration", error);
             }

@@ -12,8 +12,14 @@ gradle.projectsEvaluated {
     if (repository == null || repository.url.scheme != 'file') {
         throw new GradleException('Expected LoomLocalMinecraft to be a local file repository')
     }
-    def artifact = new File(new File(repository.url),
-        'net/minecraft/minecraft-merged-e6ef981b3c/26.2/minecraft-merged-e6ef981b3c-26.2.jar')
+    // development and CI use different access wideners when Jade and JEI are enabled
+    ['minecraft-merged-e6ef981b3c', 'minecraft-merged-32ad444e15'].each { module ->
+        normalizeMinecraftArchive(new File(new File(repository.url),
+            "net/minecraft/${module}/26.2/${module}-26.2.jar"))
+    }
+}
+
+void normalizeMinecraftArchive(File artifact) {
     if (!artifact.isFile()) return
     def marker = 'forestry-loom-normalized-v2'
     def temporary = null
@@ -48,7 +54,7 @@ gradle.projectsEvaluated {
         }
         if (temporary != null) {
             Files.move(temporary, artifact.toPath(), StandardCopyOption.REPLACE_EXISTING)
-            logger.lifecycle('FORESTRY_LOOM_ARCHIVE_NORMALIZED')
+            logger.lifecycle("FORESTRY_LOOM_ARCHIVE_NORMALIZED ${artifact.name}")
         }
     } finally {
         if (temporary != null) Files.deleteIfExists(temporary)

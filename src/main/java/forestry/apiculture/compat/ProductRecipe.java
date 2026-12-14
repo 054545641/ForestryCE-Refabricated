@@ -54,6 +54,11 @@ class ProductRecipe {
 		this.specialties = species instanceof ISpecialtyProducer producer ? createProductsList(producer.getSpecialties()) : null;
 	}
 
+	boolean matchesDisplay(ProductRecipe other) {
+		return this.species == other.species && Objects.equals(this.products, other.products)
+			&& Objects.equals(this.specialties, other.specialties);
+	}
+
 	private Object2FloatOpenCustomHashMap<ItemStack> createProductsList(List<IProduct> productGetter) {
 		Object2FloatOpenCustomHashMap<ItemStack> list = new Object2FloatOpenCustomHashMap<>(productGetter.size(), ItemStackUtil.ITEM_STACK_STRATEGY);
 

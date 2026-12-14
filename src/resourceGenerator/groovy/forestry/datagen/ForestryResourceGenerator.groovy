@@ -167,7 +167,14 @@ final class ForestryResourceGenerator {
                 if (id == 'sapling_ge') writeJson(new File(target, "assets/forestry/blockstates/${id}.json"), [variants: ['': [model: 'minecraft:block/oak_sapling']]])
                 else copyResource("assets/forestry/blockstates/${id}.json")
                 def lootId = id.replace('_wall_hanging_sign', '_hanging_sign').replace('_wall_sign', '_sign').replace('_wall_torch', '_torch')
-                copyResource("data/forestry/loot_table/blocks/${lootId}.json")
+                def lootPath = "data/forestry/loot_table/blocks/${lootId}.json"
+                if (id.endsWith('_slab')) {
+                    writeJson(new File(target, lootPath), stackedBlockLoot(id, 'type', [double: 2]))
+                } else if (id in ['rainbow_candle', 'refractory_candle']) {
+                    writeJson(new File(target, lootPath), stackedBlockLoot(id, 'candles', ['2': 2, '3': 3, '4': 4]))
+                } else {
+                    copyResource(lootPath)
+                }
             }
 
             // Preserve the original merged locale policy: translations live in core.
@@ -315,7 +322,7 @@ final class ForestryResourceGenerator {
                 node instanceof String ? [node] : []
             }
             resources.each { path, input ->
-                def json = parser.parse(input)
+                def json = path.contains('/tags/') ? parser.parse(input) : FabricRecipeMigration.parseRecipe(input.getText('UTF-8'))
                 if (path.contains('/tags/')) {
                     def allowed = path.contains('/tags/block/') ? allowedBlocks : allowedItems
                     def values = json.values.findAll { value ->
@@ -335,12 +342,12 @@ final class ForestryResourceGenerator {
                     }
                     if (json.containsKey('neoforge:conditions')) json['fabric:load_conditions'] = json.remove('neoforge:conditions').collect { convertCondition(it) }
                     json = convertIngredient(json)
+                    FabricRecipeMigration.convert(path, json)
                     def references = itemReferences(json)
-                    def machineTypes = ['carpenter', 'centrifuge', 'fabricator', 'fabricator_smelting', 'fermenter', 'moistener', 'smelter', 'squeezer', 'squeezer_container', 'still', 'hygroregulator'].collect { "forestry:${it}".toString() } as Set
                     def fluids = ['ethanol', 'biomass', 'liquid_glass', 'honey', 'crushed_ice', 'fruit_juice', 'seed_oil', 'short_mead', 'wax', 'experience'].collect { "forestry:${it}".toString() } as Set
-                    boolean machine = machineTypes.contains(json.type) && !JsonOutput.toJson(json).contains('neoforge:') &&
-                        references.findAll { it.startsWith('forestry:') && it != json.id && it != json.type }.every { allowedItems.contains(it) || fluids.contains(it) }
-                    boolean eligible = machine || json.type in ['forestry:bee_mutation', 'forestry:tree_mutation', 'forestry:butterfly_mutation', 'forestry:butterfly_mating'] || json.type?.startsWith('minecraft:') && !JsonOutput.toJson(json).contains('neoforge:') &&
+                    boolean machine = FabricRecipeMigration.isMachine(json.type) && !JsonOutput.toJson(json).contains('neoforge:') &&
+                        references.findAll { it.startsWith('forestry:') }.every { allowedItems.contains(it) || fluids.contains(it) }
+                    boolean eligible = machine || FabricRecipeMigration.MUTATIONS.contains(json.type) || json.type == 'forestry:butterfly_mating' || json.type?.startsWith('minecraft:') && !JsonOutput.toJson(json).contains('neoforge:') &&
                         (references.any { allowedItems.contains(it) || it.startsWith('#forestry:') || it == '#c:storage_blocks/charcoal' } || json.containsKey('fabric:load_conditions')) &&
                         references.findAll { it.startsWith('forestry:') }.every { allowedItems.contains(it) }
                     if (eligible) { writeJson(new File(target, path), json); recipes++ }
@@ -354,6 +361,20 @@ final class ForestryResourceGenerator {
         }
         writeJson(new File(outputRoot, 'resource-report.json'), report)
         println('F3 resources: ' + report.collectEntries { owner, details -> [(owner): [items: details.items, blocks: details.blocks, recipes: details.recipes]] })
+    }
+
+    // Like vanilla, set the number of placed items before applying explosion decay.
+    private static Map stackedBlockLoot(String id, String property, Map<String, Integer> counts) {
+        def block = "forestry:${id}"
+        def functions = counts.collect { value, count ->
+            [function: 'minecraft:set_count', count: count, conditions: [
+                [condition: 'minecraft:block_state_property', block: block, properties: [(property): value]]
+            ]]
+        }
+        functions.add([function: 'minecraft:explosion_decay'])
+        [type: 'minecraft:block', random_sequence: "forestry:blocks/${id}", pools: [
+            [rolls: 1, entries: [[type: 'minecraft:item', name: block, functions: functions]]]
+        ]]
     }
 
     private File file(String path) {

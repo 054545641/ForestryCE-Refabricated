@@ -59,6 +59,9 @@ public class SqueezerRecipeCategory extends ForestryRecipeCategory<ISqueezerReci
 
 	@Override
 	public void setRecipe(IRecipeLayoutBuilder builder, ISqueezerRecipe recipe, IFocusGroup focuses) {
+		FluidVolume displayFluid = recipe.getFluidOutput().createFluidVolume();
+		if (displayFluid.isEmpty()) return;
+
 		List<IRecipeSlotBuilder> craftingSlots = JeiUtil.layoutSlotGrid(builder, RecipeIngredientRole.INPUT, 3, 3, 8, 5, 18);
 		JeiUtil.setCraftingItems(craftingSlots, recipe.getInputs(), 3, 3, this.craftingGridHelper);
 
@@ -66,7 +69,6 @@ public class SqueezerRecipeCategory extends ForestryRecipeCategory<ISqueezerReci
 			.addRichTooltipCallback(new ChanceTooltipCallback(recipe.getRemnantsChance()))
 			.addItemStack(recipe.getRemnants());
 
-		FluidVolume displayFluid = recipe.getFluidOutput().createFluidVolume();
 		builder.addSlot(RecipeIngredientRole.OUTPUT, 113, 2)
 			.setFluidRenderer(forestry.api.core.fluids.FluidUnits.fromMilliBuckets(10000), false, 16, 58)
 			.setOverlay(this.tankOverlay, 0, 0)

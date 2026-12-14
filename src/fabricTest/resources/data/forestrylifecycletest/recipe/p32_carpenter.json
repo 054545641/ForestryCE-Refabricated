@@ -1,0 +1,22 @@
+{
+  "type": "forestry:carpenter",
+  "processing_steps": 2,
+  "fluid_ingredient": {
+    "amount": 50,
+    "ingredient": {
+      "tag": "forestrylifecycletest:p32_inputs"
+    }
+  },
+  "box": "minecraft:barrel",
+  "recipe": {
+    "type": "minecraft:crafting_shapeless",
+    "ingredients": [
+      "minecraft:echo_shard",
+      "minecraft:quartz"
+    ],
+    "result": {
+      "id": "minecraft:emerald",
+      "count": 2
+    }
+  }
+}

@@ -4,6 +4,8 @@ import forestry.api.core.machines.*;
 import forestry.core.platform.client.ClientsideCode;
 import forestry.core.platform.fluids.FluidHelper;
 import forestry.core.content.machines.features.FactoryRecipeTypes;
+import forestry.core.content.machines.inventory.InventoryCentrifuge;
+import forestry.core.content.machines.recipes.FermenterRecipe;
 import forestry.core.content.machines.recipes.SmelterRecipe;
 import forestry.core.platform.registration.FeatureRecipeType;
 import forestry.core.content.worktable.inventory.WorktableCraftingContainer;
@@ -17,6 +19,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.Container;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.item.crafting.*;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.material.Fluid;
@@ -134,7 +137,18 @@ public class RecipeUtils {
 
 	@Nullable
 	public static IFermenterRecipe getFermenterRecipe(RecipeMap manager, ItemStack inputItem, FluidVolume inputFluid) {
-		return getMatchingRecipe(manager, FactoryRecipeTypes.FERMENTER, recipe -> recipe.matches(inputItem, inputFluid));
+		return value(getFermenterRecipeHolder(manager, null, inputItem, inputFluid));
+	}
+
+	@Nullable
+	public static RecipeHolder<IFermenterRecipe> getFermenterRecipeHolder(RecipeMap manager, @Nullable RecipeHolder<?> preferred, ItemStack inputItem, FluidVolume inputFluid) {
+		return getMatchingRecipeHolder(manager, preferred, FactoryRecipeTypes.FERMENTER, recipe -> recipe.matches(inputItem, inputFluid),
+			recipe -> recipe.getOutput() != Fluids.EMPTY
+				&& FermenterRecipe.outputMilliBuckets(recipe.getFermentationValue(), recipe.getModifier(), fermentationModifier(inputItem)) > 0);
+	}
+
+	public static float fermentationModifier(ItemStack resource) {
+		return resource.getItem() instanceof IVariableFermentable variable ? variable.getFermentationModifier(resource) : 1.0f;
 	}
 
 	public static boolean isFermenterInput(RecipeMap manager, ItemStack stack) {
@@ -144,7 +158,12 @@ public class RecipeUtils {
 
 	@Nullable
 	public static ICarpenterRecipe getCarpenterRecipe(RecipeMap manager, FluidVolume fluid, ItemStack boxStack, Container craftingInventory, Level level) {
-		return getMatchingRecipe(manager, FactoryRecipeTypes.CARPENTER, recipe -> recipe.matches(fluid, boxStack, craftingInventory, level));
+		return value(getCarpenterRecipeHolder(manager, null, fluid, boxStack, craftingInventory, level));
+	}
+
+	@Nullable
+	public static RecipeHolder<ICarpenterRecipe> getCarpenterRecipeHolder(RecipeMap manager, @Nullable RecipeHolder<?> preferred, FluidVolume fluid, ItemStack boxStack, Container craftingInventory, Level level) {
+		return getMatchingRecipeHolder(manager, preferred, FactoryRecipeTypes.CARPENTER, recipe -> recipe.matches(fluid, boxStack, craftingInventory, level));
 	}
 
 	public static boolean isCarpenterBox(RecipeMap manager, ItemStack stack) {
@@ -165,15 +184,31 @@ public class RecipeUtils {
 
 	@Nullable
 	public static ISqueezerContainerRecipe getSqueezerContainerRecipe(RecipeMap manager, ItemStack stack) {
+		return value(getSqueezerContainerRecipeHolder(manager, stack));
+	}
+
+	@Nullable
+	public static RecipeHolder<ISqueezerContainerRecipe> getSqueezerContainerRecipeHolder(RecipeMap manager, ItemStack stack) {
+		return getSqueezerContainerRecipeHolder(manager, null, stack);
+	}
+
+	@Nullable
+	public static RecipeHolder<ISqueezerContainerRecipe> getSqueezerContainerRecipeHolder(RecipeMap manager, @Nullable RecipeHolder<?> preferred, ItemStack stack) {
 		if (!FluidHelper.isDrainableFilledContainer(stack)) {
 			return null;
 		}
-		return getMatchingRecipe(manager, FactoryRecipeTypes.SQUEEZER_CONTAINER, recipe -> ItemStack.isSameItem(recipe.getEmptyContainer(), stack));
+		return getMatchingRecipeHolder(manager, preferred, FactoryRecipeTypes.SQUEEZER_CONTAINER, recipe -> ItemStack.isSameItem(recipe.getEmptyContainer(), stack));
 	}
 
 	@Nullable
 	public static ICentrifugeRecipe getCentrifugeRecipe(RecipeMap manager, ItemStack stack) {
-		return getMatchingRecipe(manager, FactoryRecipeTypes.CENTRIFUGE, recipe -> recipe.getInput().test(stack));
+		return value(getCentrifugeRecipeHolder(manager, null, stack));
+	}
+
+	@Nullable
+	public static RecipeHolder<ICentrifugeRecipe> getCentrifugeRecipeHolder(RecipeMap manager, @Nullable RecipeHolder<?> preferred, ItemStack stack) {
+		return getMatchingRecipeHolder(manager, preferred, FactoryRecipeTypes.CENTRIFUGE,
+			recipe -> recipe.getInput().test(stack), InventoryCentrifuge::hasValidProducts);
 	}
 
 	@Nullable
@@ -192,34 +227,113 @@ public class RecipeUtils {
 
 	@Nullable
 	public static IMoistenerRecipe getMoistenerRecipe(RecipeMap manager, ItemStack stack) {
-		return getMatchingRecipe(manager, FactoryRecipeTypes.MOISTENER, recipe -> recipe.getInput().test(stack));
+		return value(getMoistenerRecipeHolder(manager, stack));
+	}
+
+	@Nullable
+	public static RecipeHolder<IMoistenerRecipe> getMoistenerRecipeHolder(RecipeMap manager, ItemStack stack) {
+		return getMatchingRecipeHolder(manager, FactoryRecipeTypes.MOISTENER, recipe -> recipe.getInput().test(stack));
 	}
 
 	@Nullable
 	public static ISmelterRecipe getSmelterRecipe(RecipeMap manager, List<ItemStack> contents) {
-		return getMatchingRecipe(manager, FactoryRecipeTypes.SMELTER, recipe -> SmelterRecipe.canAlloy(recipe, contents));
+		return value(getSmelterRecipeHolder(manager, null, contents));
+	}
+
+	@Nullable
+	public static RecipeHolder<ISmelterRecipe> getSmelterRecipeHolder(RecipeMap manager, @Nullable RecipeHolder<?> preferred, List<ItemStack> contents) {
+		return getMatchingRecipeHolder(manager, preferred, FactoryRecipeTypes.SMELTER, recipe -> SmelterRecipe.canAlloy(recipe, contents),
+			recipe -> !recipe.getOutput().isEmpty());
 	}
 
 	@Nullable
 	public static ISqueezerRecipe getSqueezerRecipe(RecipeMap manager, List<ItemStack> inputs) {
-		return getMatchingRecipe(manager, FactoryRecipeTypes.SQUEEZER, recipe -> ItemStackUtil.createConsume(recipe.getInputs(), inputs.size(), inputs::get, false).length > 0);
+		return value(getSqueezerRecipeHolder(manager, null, inputs));
+	}
+
+	@Nullable
+	public static RecipeHolder<ISqueezerRecipe> getSqueezerRecipeHolder(RecipeMap manager, @Nullable RecipeHolder<?> preferred, List<ItemStack> inputs) {
+		return getMatchingRecipeHolder(manager, preferred, FactoryRecipeTypes.SQUEEZER,
+			recipe -> matchesSqueezerInputs(recipe, inputs),
+			recipe -> !recipe.getFluidOutput().createFluidVolume().isEmpty());
+	}
+
+	private static boolean matchesSqueezerInputs(ISqueezerRecipe recipe, List<ItemStack> inputs) {
+		return !recipe.getInputs().isEmpty() && ItemStackUtil.createConsume(recipe.getInputs(), inputs.size(), inputs::get, false).length > 0;
+	}
+
+	/** A paid container has priority over a newly added ordinary recipe, regardless of its slot. */
+	@Nullable
+	public static RecipeHolder<? extends ISqueezerRecipe> getSqueezerWorkRecipeHolder(RecipeMap manager, @Nullable RecipeHolder<?> preferred, List<ItemStack> inputs) {
+		if (preferred != null && preferred.value() instanceof ISqueezerContainerRecipe) {
+			for (var input : inputs) {
+				var owner = getSqueezerContainerRecipeHolder(manager, preferred, input);
+				if (owner == preferred) return owner;
+			}
+		}
+		var ordinary = getSqueezerRecipeHolder(manager, preferred, inputs);
+		if (ordinary != null) return ordinary;
+		// Keep the raw container lookup usable for inventory filters. The built-in container
+		// descriptors have no fluid output or consumable ingredients of their own.
+		for (var input : inputs) {
+			if (!FluidHelper.isDrainableFilledContainer(input)) continue;
+			var holder = getMatchingRecipeHolder(manager, FactoryRecipeTypes.SQUEEZER_CONTAINER,
+				recipe -> ItemStack.isSameItem(recipe.getEmptyContainer(), input) && matchesSqueezerInputs(recipe, inputs)
+					&& !recipe.getFluidOutput().createFluidVolume().isEmpty());
+			if (holder != null) return holder;
+		}
+		return null;
 	}
 
 	@Nullable
 	public static IStillRecipe getStillRecipe(RecipeMap manager, FluidVolume input) {
-		return getMatchingRecipe(manager, FactoryRecipeTypes.STILL, recipe -> recipe.matches(input));
+		return value(getStillRecipeHolder(manager, null, input));
+	}
+
+	@Nullable
+	public static RecipeHolder<IStillRecipe> getStillRecipeHolder(RecipeMap manager, @Nullable RecipeHolder<?> preferred, FluidVolume input) {
+		return getMatchingRecipeHolder(manager, preferred, FactoryRecipeTypes.STILL, recipe -> recipe.matches(input));
 	}
 
 	@Nullable
 	public static <R extends IForestryRecipe> R getMatchingRecipe(RecipeMap manager, FeatureRecipeType<R> type, Predicate<R> matcher) {
-		return getRecipes(manager, type)
-			.filter(matcher)
-			.findFirst()
-			.orElse(null);
+		return value(getMatchingRecipeHolder(manager, type, matcher));
 	}
 
 	public static <R extends IForestryRecipe> Stream<R> getRecipes(RecipeMap manager, FeatureRecipeType<R> type) {
-		return manager.byType(type.type()).stream().map(RecipeHolder::value);
+		return getRecipeHolders(manager, type).map(RecipeHolder::value);
+	}
+
+	/** Keep the resource key and the recipe together, even when two declarations share a legacy id. */
+	public static <R extends IForestryRecipe> Stream<RecipeHolder<R>> getRecipeHolders(RecipeMap manager, FeatureRecipeType<R> type) {
+		return manager.byType(type.type()).stream();
+	}
+
+	@Nullable
+	public static <R extends IForestryRecipe> RecipeHolder<R> getMatchingRecipeHolder(RecipeMap manager, FeatureRecipeType<R> type, Predicate<R> matcher) {
+		return getRecipeHolders(manager, type).filter(holder -> matcher.test(holder.value())).findFirst().orElse(null);
+	}
+
+	@Nullable
+	private static <R extends IForestryRecipe> RecipeHolder<R> getMatchingRecipeHolder(RecipeMap manager, @Nullable RecipeHolder<?> preferred, FeatureRecipeType<R> type, Predicate<R> matcher) {
+		return getMatchingRecipeHolder(manager, preferred, type, matcher, recipe -> true);
+	}
+
+	@Nullable
+	@SuppressWarnings("unchecked") // Verify the registered type and ownership before using a saved holder.
+	private static <R extends IForestryRecipe> RecipeHolder<R> getMatchingRecipeHolder(RecipeMap manager, @Nullable RecipeHolder<?> preferred, FeatureRecipeType<R> type,
+			Predicate<R> matcher, Predicate<R> canStart) {
+		// A matching paid owner must pause on a missing output. Only a fresh selection can skip it.
+		if (preferred != null && preferred.value().getType() == type.type() && manager.byKey(preferred.id()) == preferred) {
+			var holder = (RecipeHolder<R>) preferred;
+			if (matcher.test(holder.value())) return holder;
+		}
+		return getMatchingRecipeHolder(manager, type, matcher.and(canStart));
+	}
+
+	@Nullable
+	private static <R extends IForestryRecipe> R value(@Nullable RecipeHolder<R> holder) {
+		return holder == null ? null : holder.value();
 	}
 
 	public static <R extends Recipe<C>, C extends RecipeInput> Set<Identifier> getTargetFluidsFromIngredients(RecipeMap manager, RecipeType<R> type, Function<R, net.minecraft.core.HolderSet<Fluid>> targetFluid) {

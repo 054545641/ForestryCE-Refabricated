@@ -9,10 +9,19 @@ import forestry.api.apiculture.genetics.IBeeEffect;
 import forestry.apiimpl.GeneticManager;
 import forestry.apiculture.bees.genetics.*;
 import forestry.core.engine.genetics.*;
+import forestry.core.engine.genetics.mutations.MutationRecipe;
+import forestry.core.features.GeneticsRecipeTypes;
+import forestry.core.platform.network.packets.PacketPlatformSnapshot;
 import net.fabricmc.fabric.api.resource.v1.*;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.packs.resources.PreparableReloadListener;
+import net.minecraft.world.item.crafting.Recipe;
+import net.minecraft.world.item.crafting.RecipeHolder;
+import net.minecraft.world.item.crafting.RecipeManager;
+import net.minecraft.world.item.crafting.RecipeMap;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.*;
@@ -36,64 +45,124 @@ public final class GeneticDataLoader implements PreparableReloadListener {
     public record Definitions(Map<Identifier, TaxonDefinition> taxa, Map<Identifier, IFlowerType> flowers,
             Map<Identifier, IBeeEffect> effects, Map<Identifier, IBeeJubilance> jubilances, Map<Identifier, BeeSpeciesDefinition> bees,
             Map<Identifier, forestry.arboriculture.trees.genetics.TreeSpeciesDefinition> trees,
-            Map<Identifier, forestry.core.engine.genetics.mutations.MutationRecipe> mutations, List<ExtensionValues<?>> extensions, JsonObject wire, LogicalData.Update prepared) {
+            Map<Identifier, MutationRecipe> mutations, List<ExtensionValues<?>> extensions, JsonObject wire, LogicalData.Update prepared) {
         Definitions withPrepared(LogicalData.Update update) { return new Definitions(taxa, flowers, effects, jubilances, bees, trees, mutations, extensions, wire, update); }
     }
     @Override public CompletableFuture<Void> reload(SharedState state, Executor prepare, PreparationBarrier barrier, Executor apply) {
         return CompletableFuture.supplyAsync(() -> {
             JsonObject root = new JsonObject();
             for (String folder : folders()) {
-                String resourceFolder = folder.equals("mutations") ? "recipe" : folder;
+                // The ordered recipe listener already handled pack overrides and Fabric load conditions.
+                if (folder.equals("mutations")) continue;
                 JsonObject definitions = new JsonObject();
-                state.resourceManager().listResources(resourceFolder, path -> path.getPath().endsWith(".json")).entrySet().stream()
+                state.resourceManager().listResources(folder, path -> path.getPath().endsWith(".json")).entrySet().stream()
                     .sorted(Map.Entry.comparingByKey()).forEach(entry -> {
                         try (var input = entry.getValue().open()) {
                             byte[] bytes = input.readNBytes(DataMapLoader.MAX_DOCUMENT_BYTES + 1);
                             if (bytes.length > DataMapLoader.MAX_DOCUMENT_BYTES) throw new IllegalArgumentException("Genetic definition is too large");
                             var file = entry.getKey();
-                            var id = file.withPath(file.getPath().substring(resourceFolder.length() + 1, file.getPath().length() - 5));
+                            var id = file.withPath(file.getPath().substring(folder.length() + 1, file.getPath().length() - 5));
                             JsonObject json = JsonParser.parseString(new String(bytes, StandardCharsets.UTF_8)).getAsJsonObject();
-                            if (folder.equals("mutations") && (!json.has("type") || !Set.of("forestry:bee_mutation", "forestry:tree_mutation", "forestry:butterfly_mutation").contains(json.get("type").getAsString()))) return;
                             definitions.add(id.toString(), json);
                         } catch (java.io.IOException error) { throw new java.io.UncheckedIOException(error); }
                     });
                 root.add(folder, definitions);
             }
             return root;
-        }, prepare).thenCompose(barrier::wait).thenAcceptAsync(root ->
-            state.get(DataResourceLoader.DATA_RESOURCE_STORE_KEY).put(KEY, decode(root, state.get(ResourceLoader.REGISTRY_LOOKUP_KEY), true)), apply);
+        }, prepare).thenCompose(barrier::wait).thenAcceptAsync(root -> {
+            var lookup = state.get(ResourceLoader.REGISTRY_LOOKUP_KEY);
+            var mutations = loadedMutations(state.get(DataResourceLoader.RECIPE_MANAGER_KEY));
+            root.add("mutations", new JsonObject());
+            var store = state.get(DataResourceLoader.DATA_RESOURCE_STORE_KEY);
+            var definitions = decode(root, lookup, true, mutations);
+            // Use this reload's maps, not the ones still published on the running server.
+            // Initial loading has no world config yet. Never borrow the last integrated world's settings.
+            var maps = store.getOrThrow(DataMapLoader.KEY);
+            if (LogicalData.server() == null) {
+                new PacketPlatformSnapshot(maps.revision(), DataMapSync.encode(maps, lookup), new JsonObject(), definitions.wire()).validateSize();
+            } else {
+                PacketPlatformSnapshot.create(maps, definitions, lookup).validateSize();
+            }
+            store.put(KEY, definitions);
+        }, apply);
     }
     public static Definitions decode(JsonObject root, HolderLookup.Provider lookup) {
-        return decode(root, lookup, LogicalData.isServer());
+        return decode(root, lookup, LogicalData.isServer(), parseMutations(root, lookup));
     }
-    private static Definitions decode(JsonObject root, HolderLookup.Provider lookup, boolean serverSide) {
+    private static Definitions decode(JsonObject root, HolderLookup.Provider lookup, boolean serverSide, Map<Identifier, MutationRecipe> mutations) {
         if (!root.keySet().equals(new HashSet<>(folders()))) throw new IllegalArgumentException("Incompatible genetic definition set");
+        var wire = root.deepCopy();
+        var encoded = new JsonObject();
+        var ops = lookup.createSerializationContext(JsonOps.INSTANCE);
+        for (var entry : mutations.entrySet()) {
+            var recipe = entry.getValue();
+            recipe.bindHolder(entry.getKey());
+            var json = Recipe.CODEC.encodeStart(ops, recipe).getOrThrow(error ->
+                new IllegalArgumentException("Cannot serialize mutation " + entry.getKey() + ": " + error)).getAsJsonObject();
+            // The P3.2 snapshot reader requires this field. Never add it to the canonical data pack.
+            json.addProperty("id", recipe.getId().toString());
+            encoded.add(entry.getKey().toString(), json);
+        }
+        wire.add("mutations", encoded);
         var definitions = new Definitions(parse(root, "taxon", TaxonDefinition.CODEC, lookup), parse(root, "flower_type", IFlowerType.CODEC, lookup),
             parse(root, "bee_effect", IBeeEffect.CODEC, lookup), parse(root, "bee_jubilance", IBeeJubilance.CODEC, lookup),
             parse(root, "bee_species", BeeSpeciesDefinition.codec(), lookup),
             parse(root, "tree_species", forestry.arboriculture.trees.genetics.TreeSpeciesDefinition.codec(), lookup),
-            parseMutations(root, lookup), EXTENSIONS.entrySet().stream().<ExtensionValues<?>>map(entry -> decodeExtension(root, entry.getKey(), entry.getValue(), lookup)).toList(), root.deepCopy(), null);
+            mutations, EXTENSIONS.entrySet().stream().<ExtensionValues<?>>map(entry -> decodeExtension(root, entry.getKey(), entry.getValue(), lookup)).toList(), wire, null);
         return definitions.withPrepared(LogicalData.prepare(serverSide, () -> project(definitions)));
     }
     private static <T> ExtensionValues<?> decodeExtension(JsonObject root, String folder, Extension<T> extension, HolderLookup.Provider lookup) {
         return new ExtensionValues<>(extension, parse(root, folder, extension.codec.get(), lookup));
     }
-    private static Map<Identifier, forestry.core.engine.genetics.mutations.MutationRecipe> parseMutations(JsonObject root, HolderLookup.Provider lookup) {
+    private static Map<Identifier, MutationRecipe> loadedMutations(RecipeManager manager) {
+        Map<Identifier, MutationRecipe> result = new TreeMap<>();
+        for (var holder : manager.getRecipes()) {
+            if (!(holder.value() instanceof MutationRecipe recipe)) continue;
+            if (IForestryApi.INSTANCE.getGeneticManager().getSpeciesTypeSafe(recipe.getSpeciesTypeId()) == null) continue;
+            var key = holder.id().identifier();
+            if (result.putIfAbsent(key, recipe) != null) throw new IllegalArgumentException("Duplicate mutation " + key);
+        }
+        if (result.size() > 16_384) throw new IllegalArgumentException("Too many mutations");
+        return Collections.unmodifiableMap(result);
+    }
+    private static Identifier mutationSpeciesType(String type) {
+        return switch (type) {
+            case "forestry:bee_mutation" -> forestry.api.core.genetics.ForestrySpeciesTypes.BEE;
+            case "forestry:tree_mutation" -> forestry.api.core.genetics.ForestrySpeciesTypes.TREE;
+            case "forestry:butterfly_mutation" -> forestry.api.core.genetics.ForestrySpeciesTypes.BUTTERFLY;
+            default -> null;
+        };
+    }
+
+    /** Scan workers can run on either logical side. Only the active server owns the preceding reload. */
+    public static boolean wasLoadedMutation(Identifier id) {
+        var server = LogicalData.server();
+        return server != null && ((DataResourceStore) server).getOrThrow(KEY).mutations().containsKey(id);
+    }
+
+    /** Optional species types may have a registered recipe serializer even when their module is absent. */
+    public static boolean isEnabledMutation(JsonObject recipe) {
+        if (!(recipe.get("type") instanceof JsonPrimitive type) || !type.isString()) return false;
+        var species = mutationSpeciesType(type.getAsString());
+        return species != null && IForestryApi.INSTANCE.getGeneticManager().getSpeciesTypeSafe(species) != null;
+    }
+
+    private static Map<Identifier, MutationRecipe> parseMutations(JsonObject root, HolderLookup.Provider lookup) {
         var definitions = root.getAsJsonObject("mutations");
         if (definitions == null || definitions.size() > 16_384) throw new IllegalArgumentException("Invalid mutations");
-        Map<Identifier, forestry.core.engine.genetics.mutations.MutationRecipe> result = new TreeMap<>();
+        Map<Identifier, MutationRecipe> result = new TreeMap<>();
         definitions.entrySet().forEach(entry -> {
             String type = entry.getValue().getAsJsonObject().get("type").getAsString();
-            Identifier speciesType = switch (type) {
-                case "forestry:bee_mutation" -> forestry.api.core.genetics.ForestrySpeciesTypes.BEE;
-                case "forestry:tree_mutation" -> forestry.api.core.genetics.ForestrySpeciesTypes.TREE;
-                case "forestry:butterfly_mutation" -> forestry.api.core.genetics.ForestrySpeciesTypes.BUTTERFLY;
-                default -> throw new IllegalArgumentException("Unknown mutation type " + type);
-            };
-            var codec = forestry.core.engine.genetics.mutations.MutationRecipe.createSerializer(speciesType).codec().codec();
-            result.put(Identifier.parse(entry.getKey()), codec.parse(lookup.createSerializationContext(JsonOps.INSTANCE), entry.getValue()).getOrThrow());
+            Identifier speciesType = mutationSpeciesType(type);
+            if (speciesType == null) throw new IllegalArgumentException("Unknown mutation type " + type);
+            if (IForestryApi.INSTANCE.getGeneticManager().getSpeciesTypeSafe(speciesType) == null) return;
+            var key = Identifier.parse(entry.getKey());
+            var codec = Objects.requireNonNull(GeneticsRecipeTypes.forType(speciesType)).serializer().codec().codec();
+            var recipe = codec.parse(lookup.createSerializationContext(JsonOps.INSTANCE), entry.getValue()).getOrThrow(error ->
+                new IllegalArgumentException("Invalid mutation " + key + ": " + error));
+            if (result.putIfAbsent(key, recipe) != null) throw new IllegalArgumentException("Duplicate mutation " + key);
         });
-        return Map.copyOf(result);
+        return Collections.unmodifiableMap(result);
     }
     private static <T> Map<Identifier, T> parse(JsonObject root, String folder, Codec<T> codec, HolderLookup.Provider lookup) {
         var definitions = root.getAsJsonObject(folder);
@@ -117,9 +186,9 @@ public final class GeneticDataLoader implements PreparableReloadListener {
         ApicultureReloadHandler.rebuildSpecies(definitions.bees());
         forestry.arboriculture.trees.genetics.ArboricultureReloadHandler.rebuildTreeSpecies(definitions.trees());
         definitions.extensions().forEach(ExtensionValues::apply);
-        var recipes = definitions.mutations().entrySet().stream().<net.minecraft.world.item.crafting.RecipeHolder<?>>map(entry ->
-            new net.minecraft.world.item.crafting.RecipeHolder<>(net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.RECIPE, entry.getKey()), entry.getValue())).toList();
-        GeneticsReloadHandler.rebuildMutations(net.minecraft.world.item.crafting.RecipeMap.create(recipes));
+        var recipes = definitions.mutations().entrySet().stream().<RecipeHolder<?>>map(entry ->
+            new RecipeHolder<>(ResourceKey.create(Registries.RECIPE, entry.getKey()), entry.getValue())).toList();
+        GeneticsReloadHandler.rebuildMutations(RecipeMap.create(recipes));
     }
     public static void clearClient() {
         LogicalData.prepare(false, GeneticDataLoader::clearDomains).publish();
@@ -133,7 +202,7 @@ public final class GeneticDataLoader implements PreparableReloadListener {
         ApicultureReloadHandler.rebuildSpecies(Map.of());
         forestry.arboriculture.trees.genetics.ArboricultureReloadHandler.rebuildTreeSpecies(Map.of());
         EXTENSIONS.values().forEach(extension -> extension.publish.accept(Map.of()));
-        GeneticsReloadHandler.rebuildMutations(net.minecraft.world.item.crafting.RecipeMap.create(List.of()));
+        GeneticsReloadHandler.rebuildMutations(RecipeMap.EMPTY);
         ((forestry.apiimpl.ForestryApiImpl) IForestryApi.INSTANCE).setFarmingManager(forestry.apiimpl.fake.FakeFarmingManager.INSTANCE);
     }
 }

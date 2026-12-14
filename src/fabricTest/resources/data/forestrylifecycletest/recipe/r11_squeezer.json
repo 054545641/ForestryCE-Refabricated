@@ -1,0 +1,11 @@
+{
+  "type": "forestry:squeezer",
+  "processing_steps": 2,
+  "ingredients": ["minecraft:nautilus_shell"],
+  "fluid_product": {
+    "type": "forestrylifecycletest:r11_tagged_product",
+    "tag": "forestrylifecycletest:r11_output"
+  },
+  "remnants": {"id": "minecraft:diamond"},
+  "remnants_chance": 1.0
+}

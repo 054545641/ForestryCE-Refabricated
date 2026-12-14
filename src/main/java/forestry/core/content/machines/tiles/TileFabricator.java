@@ -4,7 +4,6 @@ import net.fabricmc.fabric.api.transfer.v1.transaction.Transaction;
 import net.fabricmc.fabric.api.transfer.v1.item.ItemVariant;
 import net.fabricmc.fabric.api.transfer.v1.fluid.FluidVariant;
 
-import java.util.Optional;
 
 import forestry.core.platform.fluids.FluidHelper;
 import forestry.api.core.ForestryError;
@@ -196,7 +195,7 @@ public class TileFabricator extends TilePowered implements ISlotPickupWatcher, I
 		ItemStack plan = inventory.getItem(InventoryFabricator.SLOT_PLAN);
 		FluidVolume liquid = this.moltenTank.getFluid();
 		IFabricatorRecipe recipe = RecipeUtils.getFabricatorRecipe(RecipeUtils.getRecipeMap(this.level), this.level, liquid, plan, this.craftingInventory);
-		if (!liquid.isEmpty() && recipe != null && !(FluidVolume.isSameFluidSameComponents(liquid, recipe.getResultFluid()) && liquid.getAmount() >= recipe.getResultFluid().getAmount())) {
+		if (recipe != null && !recipe.getFluidIngredient().test(liquid)) {
 			return null;
 		}
 		return recipe;
@@ -223,8 +222,8 @@ public class TileFabricator extends TilePowered implements ISlotPickupWatcher, I
 		ItemStack result = getResult(recipe);
 		if (recipe == null || result.isEmpty() || !getItem(InventoryFabricator.SLOT_RESULT).isEmpty()) return;
 		try (var tx = beginWorkTransaction()) {
-			FluidVolume liquid = recipe.getResultFluid();
-			if (!liquid.isEmpty() && this.moltenTank.extractInternal(liquid.variant(), liquid.getAmount(), tx) != liquid.getAmount()) return;
+			FluidVolume liquid = recipe.getFluidIngredient().resolve(this.moltenTank.getFluid());
+			if (liquid.isEmpty() || this.moltenTank.extractInternal(liquid.variant(), liquid.amount(), tx) != liquid.amount()) return;
 			if (!removeFromInventory(recipe, true)) return;
 			ItemStack plan = getItem(InventoryFabricator.SLOT_PLAN).copy();
 			if (!plan.isEmpty() && plan.getItem() instanceof ICraftingPlan craftingPlan) {
@@ -239,7 +238,7 @@ public class TileFabricator extends TilePowered implements ISlotPickupWatcher, I
 
 	private boolean removeFromInventory(IFabricatorRecipe recipe, boolean doRemove) {
 		Container inventory = new InventoryMapper(this, InventoryFabricator.SLOT_INVENTORY_1, InventoryFabricator.SLOT_INVENTORY_COUNT);
-		return InventoryUtil.consumeIngredients(inventory, recipe.getCraftingGridRecipe().getIngredients().stream().flatMap(Optional::stream).toList(), null, true, false, doRemove);
+		return InventoryUtil.consumeIngredients(inventory, recipe.getCraftingRecipe().placementInfo().ingredients(), null, true, false, doRemove);
 	}
 
 	@Override
@@ -252,9 +251,8 @@ public class TileFabricator extends TilePowered implements ISlotPickupWatcher, I
 		IFabricatorRecipe recipe = RecipeUtils.getFabricatorRecipe(RecipeUtils.getRecipeMap(this.level), this.level, this.moltenTank.getFluid(), plan, this.craftingInventory);
 		if (recipe != null) {
 			hasResources = removeFromInventory(recipe, false);
-			FluidVolume toDrain = recipe.getResultFluid();
-			FluidVolume drained = FluidHelper.simulateDrain(this.moltenTank.internal(), toDrain);
-			hasLiquidResources = !drained.isEmpty() && FluidVolume.matches(drained, toDrain);
+			FluidVolume toDrain = recipe.getFluidIngredient().resolve(this.moltenTank.getFluid());
+			hasLiquidResources = !toDrain.isEmpty() && FluidVolume.matches(toDrain, FluidHelper.simulateDrain(this.moltenTank.internal(), toDrain));
 		} else {
 			hasRecipe = RecipeUtils.getFabricatorMeltingRecipe(RecipeUtils.getRecipeMap(this.level), getItem(InventoryFabricator.SLOT_METAL)) != null;
 		}

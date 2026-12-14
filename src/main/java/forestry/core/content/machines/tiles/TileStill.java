@@ -11,12 +11,14 @@ import forestry.core.platform.fluids.FilteredTank;
 import forestry.core.platform.fluids.FluidHelper;
 import forestry.core.platform.fluids.FluidRecipeFilter;
 import forestry.core.platform.fluids.TankManager;
+import forestry.core.platform.recipes.RecipeManagers;
 import forestry.core.platform.render.TankRenderInfo;
 import forestry.core.platform.tile.ILiquidTankTile;
 import forestry.core.platform.tile.TilePowered;
 import forestry.core.platform.util.RecipeUtils;
 import forestry.core.content.machines.blocks.BlockFactoryPlain;
 import forestry.core.content.machines.features.FactoryTiles;
+import forestry.core.content.machines.features.FactoryRecipeTypes;
 import forestry.core.content.machines.gui.ContainerStill;
 import forestry.core.content.machines.inventory.InventoryStill;
 import net.minecraft.core.BlockPos;
@@ -24,6 +26,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.WorldlyContainer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
@@ -31,6 +34,7 @@ import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import forestry.api.core.fluids.FluidVolume;
+import forestry.api.core.fluids.FluidUnits;
 import net.fabricmc.fabric.api.transfer.v1.storage.SlottedStorage;
 import net.fabricmc.fabric.api.transfer.v1.fluid.FluidVariant;
 
@@ -48,21 +52,31 @@ public class TileStill extends TilePowered implements WorldlyContainer, ILiquidT
 	private final TankManager tankManager;
 
 	@Nullable
-	private IStillRecipe currentRecipe = null;
+	private IStillRecipe currentRecipe;
+	private int recipeRevision = -1;
 	private FluidVolume bufferedLiquid = FluidVolume.EMPTY;
-	private record ProcessingState(IStillRecipe recipe, FluidVolume buffer) {}
-	@Override protected Object captureProcessingState() { return new ProcessingState(this.currentRecipe, this.bufferedLiquid.copy()); }
+	// A legacy Buffer has already been withdrawn. Never redirect it to another output after reload.
+	@Nullable private BufferedBatch bufferedBatch;
+	private record BufferedBatch(String key, int cycles, long inputAmount, FluidVolume output) {
+		static BufferedBatch of(String key, IStillRecipe recipe) {
+			return new BufferedBatch(key, recipe.getCyclesPerUnit(), recipe.getFluidIngredient().amount(), recipe.getOutput());
+		}
+	}
+	private record ProcessingState(IStillRecipe recipe, int revision, FluidVolume buffer, BufferedBatch batch) {}
+	@Override protected Object captureProcessingState() { return new ProcessingState(this.currentRecipe, this.recipeRevision, this.bufferedLiquid.copy(), this.bufferedBatch); }
 	@Override protected void restoreProcessingState(Object state) {
 		var previous = (ProcessingState) state;
 		this.currentRecipe = previous.recipe();
+		this.recipeRevision = previous.revision();
 		this.bufferedLiquid = previous.buffer();
+		this.bufferedBatch = previous.batch();
 	}
 
 	public TileStill(BlockPos pos, BlockState state) {
-		super(FactoryTiles.STILL.tileType(), pos, state, 1100, 80000);
+		super(FactoryTiles.STILL.tileType(), pos, state, 1100, 80000, FactoryRecipeTypes.STILL.type());
 		setInternalInventory(new InventoryStill(this));
 
-		this.resourceTank = new FilteredTank(Constants.PROCESSOR_TANK_CAPACITY, true, true).setFilter(FluidRecipeFilter.STILL_INPUT);
+		this.resourceTank = FluidRecipeFilter.STILL_INPUT.applyTo(new FilteredTank(Constants.PROCESSOR_TANK_CAPACITY, true, true));
 		this.productTank = new FilteredTank(Constants.PROCESSOR_TANK_CAPACITY, false, true).setFilter(FluidRecipeFilter.STILL_OUTPUT);
 		this.tankManager = new TankManager(this, this.resourceTank, this.productTank);
 	}
@@ -76,6 +90,13 @@ public class TileStill extends TilePowered implements WorldlyContainer, ILiquidT
 
 		if (!this.bufferedLiquid.isEmpty()) {
 			output.store("Buffer", FluidVolume.CODEC, this.bufferedLiquid);
+			var batch = this.bufferedBatch;
+			if (batch != null) {
+				output.putString("BufferRecipe", batch.key());
+				output.putInt("BufferCycles", batch.cycles());
+				output.putLong("BufferInputAmount", batch.inputAmount());
+				output.store("BufferOutput", FluidVolume.CODEC, batch.output());
+			}
 		}
 	
 		ValueIOUtil.mergeInto(output, compoundNBT);
@@ -86,9 +107,60 @@ public class TileStill extends TilePowered implements WorldlyContainer, ILiquidT
 		CompoundTag compoundNBT = ValueIOUtil.toTag(input);
 		HolderLookup.Provider registries = input.lookup();
 		super.loadAdditional(input);
+		this.currentRecipe = null;
         this.tankManager.read(compoundNBT, registries);
 
 		this.bufferedLiquid = input.read("Buffer", FluidVolume.CODEC).orElse(FluidVolume.EMPTY);
+		String key = input.getStringOr("BufferRecipe", "");
+		this.bufferedBatch = key.isEmpty() || this.bufferedLiquid.isEmpty() ? null :
+			new BufferedBatch(key, input.read("BufferCycles", FluidUnits.POSITIVE_INT).orElse(0), input.read("BufferInputAmount", FluidUnits.AMOUNT).orElse(0L),
+				input.read("BufferOutput", FluidVolume.CODEC).orElse(FluidVolume.EMPTY));
+		recoverLegacyWork();
+	}
+
+	@Override
+	protected void recoverLegacyWork() {
+		if (this.bufferedLiquid.isEmpty()) {
+			super.recoverLegacyWork();
+			return;
+		}
+		if (this.bufferedBatch != null || this.level == null || this.level.isClientSide()) return;
+		var holder = super.savedWork();
+		if (!hasSavedWorkKey()) {
+			// Very old buffers may predate WorkRecipe. Never choose a winner by iteration order.
+			var candidates = RecipeUtils.getRecipeHolders(RecipeManagers.getRecipeMap(), FactoryRecipeTypes.STILL)
+				.filter(candidate -> canRecoverBuffer(candidate.value())).limit(2).toList();
+			if (candidates.size() != 1) return;
+			holder = candidates.getFirst();
+		}
+		if (holder == null || !(holder.value() instanceof IStillRecipe recipe) || !canRecoverBuffer(recipe)) return;
+		var batch = BufferedBatch.of(holder.id().identifier().toString(), recipe);
+		bindReservedWork(holder);
+		this.bufferedBatch = batch;
+	}
+
+	private boolean canRecoverBuffer(IStillRecipe recipe) {
+		// A legacy buffer may contain several batches, but a fractional last batch can never be drained.
+		long reserved = this.bufferedLiquid.amount();
+		int steps = recipe.getCyclesPerUnit();
+		long perStep = recipe.getFluidIngredient().amount();
+		return matchesSavedStepCount(steps) && recipe.matches(this.bufferedLiquid) && batchFits(recipe, reserved)
+			&& perStep > 0 && reserved % (perStep * steps) == 0;
+	}
+
+	private static boolean batchFits(IStillRecipe recipe, long inputLimit) {
+		int steps = recipe.getCyclesPerUnit();
+		return steps > 0 && steps <= Integer.MAX_VALUE / ENERGY_PER_RECIPE_TIME
+			&& recipe.getFluidIngredient().amount() <= inputLimit / steps
+			&& recipe.getOutput().amount() <= Long.MAX_VALUE / steps;
+	}
+
+	@Nullable
+	@Override
+	protected RecipeHolder<?> savedWork() {
+		// Do not migrate a key by itself if its original recipe cannot consume the buffer.
+		if (!this.bufferedLiquid.isEmpty() && this.bufferedBatch == null) return null;
+		return super.savedWork();
 	}
 
 	@Override
@@ -142,19 +214,21 @@ public class TileStill extends TilePowered implements WorldlyContainer, ILiquidT
 
 	@Override
 	public boolean workCycle() {
-		if (this.currentRecipe == null) return false;
+		if (this.currentRecipe == null || this.recipeRevision != RecipeManagers.getRecipeReloads()) return false;
 		int cycles = this.currentRecipe.getCyclesPerUnit();
 		FluidVolume output = this.currentRecipe.getOutput();
 
-		FluidVolume product = output.copyWithAmount(output.getAmount() * cycles);
+		FluidVolume input = this.currentRecipe.getFluidIngredient().resolve(recipeLiquid());
+		if (input.isEmpty()) return false;
+		long amount = Math.multiplyExact(input.amount(), cycles);
+		FluidVolume product = output.copyWithAmount(Math.multiplyExact(output.amount(), cycles));
 		try (var tx = beginWorkTransaction()) {
-			FluidVolume input = this.currentRecipe.getInput();
-			long amount = Math.multiplyExact(input.getAmount(), cycles);
 			if (this.bufferedLiquid.isEmpty()) {
 				if (this.resourceTank.extractInternal(input.variant(), amount, tx) != amount) return false;
 			} else {
 				if (!FluidVolume.isSameFluidSameComponents(this.bufferedLiquid, input) || this.bufferedLiquid.getAmount() < amount) return false;
 				this.bufferedLiquid = this.bufferedLiquid.copyWithAmount(this.bufferedLiquid.getAmount() - amount);
+				if (this.bufferedLiquid.isEmpty()) this.bufferedBatch = null;
 			}
 			if (!product.isEmpty() && this.productTank.insertInternal(product.variant(), product.getAmount(), tx) != product.getAmount()) return false;
 			tx.commit();
@@ -163,15 +237,43 @@ public class TileStill extends TilePowered implements WorldlyContainer, ILiquidT
 		return true;
 	}
 
+	private FluidVolume recipeLiquid() {
+		return this.bufferedLiquid.isEmpty() ? this.resourceTank.getFluid() : this.bufferedLiquid;
+	}
+
 	private void checkRecipe() {
-		FluidVolume recipeLiquid = !this.bufferedLiquid.isEmpty() ? this.bufferedLiquid : this.resourceTank.getFluid();
+		recoverLegacyWork();
+		FluidVolume recipeLiquid = recipeLiquid();
 
-		if (this.currentRecipe == null || !this.currentRecipe.matches(recipeLiquid)) {
+		int revision = RecipeManagers.getRecipeReloads();
+		if (this.recipeRevision != revision || this.currentRecipe == null || !this.currentRecipe.matches(recipeLiquid)) {
 			Level level = Objects.requireNonNull(this.level);
-			this.currentRecipe = RecipeUtils.getStillRecipe(RecipeUtils.getRecipeMap(level), recipeLiquid);
-
-			int recipeTime = this.currentRecipe == null ? 0 : this.currentRecipe.getCyclesPerUnit();
-			configureWork(this.currentRecipe == null ? "" : this.currentRecipe.getId().toString(), recipeTime, ENERGY_PER_RECIPE_TIME * recipeTime);
+			this.recipeRevision = revision;
+			this.currentRecipe = null;
+			RecipeHolder<IStillRecipe> holder;
+			if (this.bufferedLiquid.isEmpty()) {
+				holder = RecipeUtils.getStillRecipeHolder(RecipeUtils.getRecipeMap(level), paidRecipe(), recipeLiquid);
+			} else {
+				if (this.bufferedBatch == null) {
+					canResumeWork();
+					return;
+				}
+				holder = RecipeManagers.resolveSaved(this.bufferedBatch.key(), true, FactoryRecipeTypes.STILL);
+				if (holder == null || holder != savedWork() || !holder.value().matches(recipeLiquid)
+					|| !this.bufferedBatch.equals(BufferedBatch.of(this.bufferedBatch.key(), holder.value()))) {
+					warnUnresolvedRecipe(this.bufferedBatch.key());
+					return;
+				}
+			}
+			if (holder != null) {
+				int recipeTime = holder.value().getCyclesPerUnit();
+				if (!batchFits(holder.value(), Long.MAX_VALUE)) return;
+				if (configureWork(holder, recipeTime, ENERGY_PER_RECIPE_TIME * recipeTime)) {
+					this.currentRecipe = holder.value();
+				}
+			} else {
+				canResumeWork();
+			}
 		}
 	}
 
@@ -184,17 +286,17 @@ public class TileStill extends TilePowered implements WorldlyContainer, ILiquidT
 		boolean hasLiquidResource = true;
 
 		if (hasRecipe) {
+			int cycles = this.currentRecipe.getCyclesPerUnit();
 			FluidVolume output = this.currentRecipe.getOutput();
-			FluidVolume fluidStack = output.copyWithAmount(output.getAmount() * this.currentRecipe.getCyclesPerUnit());
-			hasTankSpace = FluidHelper.simulateFill(this.productTank.internal(), fluidStack) == fluidStack.getAmount();
-			if (this.bufferedLiquid.isEmpty()) {
-				int cycles = this.currentRecipe.getCyclesPerUnit();
-				FluidVolume input = this.currentRecipe.getInput();
-				long drainAmount = cycles * input.getAmount();
-				FluidVolume drained = FluidHelper.simulateDrain(this.resourceTank, drainAmount);
-				hasLiquidResource = !drained.isEmpty() && drained.getAmount() == drainAmount;
-			} else {
-				hasLiquidResource = this.bufferedLiquid.getAmount() >= this.currentRecipe.getCyclesPerUnit() * this.currentRecipe.getInput().getAmount();
+			FluidVolume fluidStack = output.copyWithAmount(Math.multiplyExact(output.amount(), cycles));
+			hasTankSpace = FluidHelper.simulateFill(this.productTank.internal(), fluidStack) == fluidStack.amount();
+			FluidVolume input = this.currentRecipe.getFluidIngredient().resolve(recipeLiquid());
+			hasLiquidResource = !input.isEmpty();
+			if (hasLiquidResource) {
+				var batch = input.withAmount(Math.multiplyExact(input.amount(), cycles));
+				hasLiquidResource = this.bufferedLiquid.isEmpty()
+					? FluidVolume.matches(batch, FluidHelper.simulateDrain(this.resourceTank.internal(), batch))
+					: this.bufferedLiquid.amount() >= batch.amount();
 			}
 		}
 

@@ -2,6 +2,9 @@
   "required": true,
   "package": "forestry.core.platform.mixin",
   "compatibilityLevel": "JAVA_25",
+  "client": [
+    "CreativeTabParametersMixin"
+  ],
   "mixins": [
     "VillagerGiftMixin",
     "EntityFluidTrackingMixin",
@@ -9,6 +12,8 @@
     "LivingFluidMovementMixin",
     "FireBlockMixin",
     "ItemStackMixin",
+    "RecipeHolderMixin",
+    "MutationReloadMixin",
     "ItemEntityPickupMixin"
   ],
   "injectors": {

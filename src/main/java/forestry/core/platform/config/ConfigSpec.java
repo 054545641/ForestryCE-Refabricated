@@ -1,6 +1,7 @@
 package forestry.core.platform.config;
 
 import com.google.gson.*;
+import net.minecraft.resources.Identifier;
 import org.apache.commons.lang3.tuple.Pair;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -22,7 +23,7 @@ public final class ConfigSpec {
     }
     public static abstract class Value<T> {
         private ConfigSpec owner;
-        private final String key;
+        protected final String key;
         private final T fallback;
         private Value(String key, T fallback) { this.key = key; this.fallback = fallback; }
         @SuppressWarnings("unchecked") public T get() {
@@ -62,6 +63,23 @@ public final class ConfigSpec {
             return value;
         }
     }
+    public static final class NamespaceListValue extends Value<List<String>> {
+        private NamespaceListValue(String key, List<String> fallback) { super(key, List.copyOf(fallback)); }
+        @Override protected List<String> decode(JsonElement json) {
+            if (!json.isJsonArray()) throw new IllegalArgumentException("Expected a namespace array for " + key);
+            var result = new LinkedHashSet<String>();
+            var entries = json.getAsJsonArray();
+            for (int i = 0; i < entries.size(); i++) {
+                var entry = entries.get(i);
+                if (!entry.isJsonPrimitive() || !entry.getAsJsonPrimitive().isString()
+                        || entry.getAsString().isEmpty() || !Identifier.isValidNamespace(entry.getAsString())) {
+                    throw new IllegalArgumentException("Invalid namespace at " + key + "[" + i + "]");
+                }
+                result.add(entry.getAsString());
+            }
+            return List.copyOf(result);
+        }
+    }
     public static final class Builder {
         private final Map<String, Value<?>> definitions = new LinkedHashMap<>();
         private final Deque<String> path = new ArrayDeque<>();
@@ -74,6 +92,7 @@ public final class ConfigSpec {
             return value;
         }
         public BooleanValue define(String key, boolean fallback) { return add(key, new BooleanValue(key(key), fallback)); }
+        public NamespaceListValue defineNamespaces(String key, List<String> fallback) { return add(key, new NamespaceListValue(key(key), fallback)); }
         public IntValue defineInRange(String key, int fallback, int min, int max) { return add(key, new IntValue(key(key), fallback, min, max)); }
         public DoubleValue defineInRange(String key, double fallback, double min, double max) { return add(key, new DoubleValue(key(key), fallback, min, max)); }
         public <T> Pair<T, ConfigSpec> configure(Function<Builder, T> factory) {
@@ -93,45 +112,76 @@ public final class ConfigSpec {
         }
         return Map.copyOf(result);
     }
-    public void load(Path file) throws IOException {
-        if (Files.exists(file)) {
-            JsonObject json = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject();
-            local.set(validate(json, false));
-        } else {
-            Files.createDirectories(file.getParent());
-            Files.writeString(file, new GsonBuilder().setPrettyPrinting().create().toJson(snapshot()) + "\n", StandardCharsets.UTF_8, StandardOpenOption.CREATE_NEW);
-        }
-    }
-    /** Forestry's legacy generated TOML contains only scalar numeric/boolean keys and tables. */
+    /** Parse the scalar settings and namespace arrays written by Forestry's legacy TOML generator. */
     public JsonObject convertLegacyToml(String source) {
         JsonObject converted = new JsonObject();
         String section = "";
-        for (String raw : source.split("\\R")) {
-            String line = raw.replaceFirst("#.*$", "").trim();
+        var lines = source.lines().map(raw -> raw.replaceFirst("#.*$", "").trim()).iterator();
+        while (lines.hasNext()) {
+            String line = lines.next();
             if (line.isEmpty()) continue;
             if (line.startsWith("[") && line.endsWith("]")) {
                 section = line.substring(1, line.length() - 1).replace("\"", "").trim();
                 continue;
             }
             int equals = line.indexOf('=');
-            if (equals < 1) throw new IllegalArgumentException("Unsupported Forestry TOML line: " + raw);
+            if (equals < 1) throw new IllegalArgumentException("Unsupported Forestry TOML line: " + line);
             String key = line.substring(0, equals).replace("\"", "").trim();
             if (!section.isEmpty()) key = section + "." + key;
             if (converted.has(key)) throw new IllegalArgumentException("Duplicate legacy configuration key: " + key);
-            String value = line.substring(equals + 1).trim().replace("_", "");
+            String value = line.substring(equals + 1).trim();
+            if (definitions.get(key) instanceof NamespaceListValue) {
+                converted.add(key, parseNamespaces(key, value, lines));
+                continue;
+            }
+            value = value.replace("_", "");
             if (!value.equals("true") && !value.equals("false") && !value.matches("[-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][-+]?\\d+)?"))
                 throw new IllegalArgumentException("Unsupported legacy configuration value for " + key);
             converted.add(key, JsonParser.parseString(value));
         }
         return new Gson().toJsonTree(validate(converted, false)).getAsJsonObject();
     }
-    public void load(Path json, Path legacyToml) throws IOException {
-        if (!Files.exists(json) && Files.exists(legacyToml)) {
-            JsonObject candidate = convertLegacyToml(Files.readString(legacyToml, StandardCharsets.UTF_8));
-            Files.createDirectories(json.getParent());
-            Files.writeString(json, new GsonBuilder().setPrettyPrinting().create().toJson(candidate) + "\n", StandardCharsets.UTF_8, StandardOpenOption.CREATE_NEW);
+    private static JsonArray parseNamespaces(String key, String value, Iterator<String> lines) {
+        if (!value.startsWith("[")) throw new IllegalArgumentException("Expected a namespace array for " + key);
+        var array = new StringBuilder(value);
+        while (!value.endsWith("]")) {
+            if (!lines.hasNext()) throw new IllegalArgumentException("Unclosed namespace array for " + key);
+            value = lines.next();
+            array.append(' ').append(value);
         }
-        load(json);
+        var result = new JsonArray();
+        String entries = array.substring(1, array.length() - 1).trim();
+        if (entries.isEmpty()) return result;
+        // Namespace characters exclude commas and quotes. TOML also allows a trailing comma.
+        if (entries.endsWith(",")) entries = entries.substring(0, entries.length() - 1);
+        for (var token : entries.split(",", -1)) {
+            String item = token.trim();
+            if (item.length() < 2 || (item.charAt(0) != '"' && item.charAt(0) != '\'') || item.charAt(0) != item.charAt(item.length() - 1)) {
+                throw new IllegalArgumentException("Expected a quoted namespace at " + key + "[" + result.size() + "]");
+            }
+            result.add(item.substring(1, item.length() - 1));
+        }
+        return result;
+    }
+    private Map<String, Object> readOrCreate(Path json, Path legacyToml, Map<String, Object> initial) throws IOException {
+        if (Files.exists(json)) {
+            return validate(JsonParser.parseString(Files.readString(json, StandardCharsets.UTF_8)).getAsJsonObject(), false);
+        }
+        if (legacyToml != null && Files.exists(legacyToml)) {
+            initial = validate(convertLegacyToml(Files.readString(legacyToml, StandardCharsets.UTF_8)), true);
+        }
+        Files.createDirectories(json.getParent());
+        Files.writeString(json, new GsonBuilder().setPrettyPrinting().create().toJson(initial) + "\n", StandardCharsets.UTF_8, StandardOpenOption.CREATE_NEW);
+        return initial;
+    }
+    public void load(Path file) throws IOException { load(file, null); }
+    public void load(Path json, Path legacyToml) throws IOException {
+        local.set(readOrCreate(json, legacyToml, local.get()));
+    }
+    public void loadWorld(Path template, Path json, Path legacyToml) throws IOException {
+        // Seed a new world from the installation, never from the previously running world.
+        var seed = readOrCreate(template, null, validate(new JsonObject(), false));
+        local.set(readOrCreate(json, legacyToml, seed));
     }
     public JsonObject snapshot() { return new Gson().toJsonTree(local.get()).getAsJsonObject(); }
     public void applyRemote(JsonObject values) { remote = validate(values, true); }

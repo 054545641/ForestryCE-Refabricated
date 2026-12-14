@@ -17,6 +17,8 @@ import forestry.core.platform.tile.IRenderableTile;
 import forestry.core.platform.tile.TileBase;
 import forestry.core.platform.util.InventoryUtil;
 import forestry.core.platform.util.RecipeUtils;
+import forestry.core.platform.recipes.RecipeManagers;
+import forestry.core.content.machines.features.FactoryRecipeTypes;
 import forestry.core.content.machines.blocks.BlockFactoryPlain;
 import forestry.core.content.machines.features.FactoryTiles;
 import forestry.core.content.machines.gui.ContainerMoistener;
@@ -32,7 +34,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ContainerListener;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.crafting.RecipeMap;
+import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.fabricmc.fabric.api.transfer.v1.storage.SlottedStorage;
@@ -64,15 +66,19 @@ public class TileMoistener extends TileBase implements WorldlyContainer, ILiquid
 	private ItemStack pendingProduct;
 
 	private String activeRecipe = "";
-	private record WorkState(int burn, int total, int production, int time, String id, IMoistenerRecipe recipe, ItemStack current, ItemStack pending) {}
+	private boolean activeRecipeKey;
+	private boolean migrationPendingSave;
+	private int warnedRevision = -1;
+	private record WorkState(int burn, int total, int production, int time, String id, boolean pathKey, IMoistenerRecipe recipe, ItemStack current, ItemStack pending) {}
 	private final CommitParticipant<WorkState> workJournal = new CommitParticipant<>() {
 		@Override protected WorkState createSnapshot() {
-			return new WorkState(burnTime, totalTime, productionTime, timePerItem, activeRecipe, currentRecipe,
+			return new WorkState(burnTime, totalTime, productionTime, timePerItem, activeRecipe, activeRecipeKey, currentRecipe,
 				currentProduct == null ? null : currentProduct.copy(), pendingProduct == null ? null : pendingProduct.copy());
 		}
 		@Override protected void readSnapshot(WorkState previous) {
 			burnTime = previous.burn(); totalTime = previous.total(); productionTime = previous.production(); timePerItem = previous.time();
 			activeRecipe = previous.id(); currentRecipe = previous.recipe(); currentProduct = previous.current(); pendingProduct = previous.pending();
+			activeRecipeKey = previous.pathKey();
 		}
 		@Override protected void onCommitted(WorkState previous) { setChanged(); }
 	};
@@ -86,7 +92,26 @@ public class TileMoistener extends TileBase implements WorldlyContainer, ILiquid
 
 	/* LOADING & SAVING */
 	@Override
+	public void setLevel(Level level) {
+		super.setLevel(level);
+		recoverLegacyRecipe();
+	}
+
+	// Resolve while the old alias is still unique, even when a light or water check prevents work.
+	private void recoverLegacyRecipe() {
+		if (this.activeRecipeKey || this.activeRecipe.isEmpty() || this.level == null || this.level.isClientSide()) return;
+		var saved = savedRecipe();
+		if (saved == null) return;
+		var transaction = Transaction.getCurrentUnsafe();
+		if (transaction != null) this.workJournal.updateSnapshots(transaction);
+		else this.migrationPendingSave = true;
+		this.activeRecipe = saved.id().identifier().toString();
+		this.activeRecipeKey = true;
+	}
+
+	@Override
 	protected void saveAdditional(ValueOutput output) {
+		recoverLegacyRecipe();
 		CompoundTag compoundNBT = new CompoundTag();
 		HolderLookup.Provider registries = this.level != null ? this.level.registryAccess() : net.minecraft.core.RegistryAccess.EMPTY;
 		super.saveAdditional(output);
@@ -96,6 +121,7 @@ public class TileMoistener extends TileBase implements WorldlyContainer, ILiquid
 		compoundNBT.putInt("ProductionTime", this.productionTime);
 		compoundNBT.putInt("TimePerItem", this.timePerItem);
 		compoundNBT.putString("ActiveRecipe", this.activeRecipe);
+		if (this.activeRecipeKey) compoundNBT.putBoolean("ActiveRecipeKey", true);
 
         this.tankManager.write(output);
 
@@ -116,6 +142,9 @@ public class TileMoistener extends TileBase implements WorldlyContainer, ILiquid
         this.productionTime = compoundNBT.getIntOr("ProductionTime", 0);
 		this.timePerItem = compoundNBT.getIntOr("TimePerItem", 0);
 		this.activeRecipe = compoundNBT.getStringOr("ActiveRecipe", "");
+		this.activeRecipeKey = compoundNBT.getBooleanOr("ActiveRecipeKey", false);
+		this.migrationPendingSave = false;
+		this.warnedRevision = -1;
 
         this.tankManager.read(compoundNBT, registries);
 
@@ -123,6 +152,7 @@ public class TileMoistener extends TileBase implements WorldlyContainer, ILiquid
 		this.currentProduct = InventoryData.readNullableStack(compoundNBT, "CurrentProduct", registries);
 
 		this.currentRecipe = null;
+		recoverLegacyRecipe();
 	}
 
 	@Override
@@ -139,6 +169,11 @@ public class TileMoistener extends TileBase implements WorldlyContainer, ILiquid
 
 	@Override
 	public void serverTick(Level level, BlockPos pos, BlockState state) {
+		recoverLegacyRecipe();
+		if (this.migrationPendingSave) {
+			this.migrationPendingSave = false;
+			setChanged();
+		}
 
 		if (updateOnInterval(20)) {
 			// Check if we have suitable water container waiting in the item slot
@@ -190,9 +225,15 @@ public class TileMoistener extends TileBase implements WorldlyContainer, ILiquid
 	/** One moistening step, including fuel rotation and pending output, is transactional. */
 	public void processWorkStep(int speed) {
 		if (speed <= 0) throw new IllegalArgumentException("Non-positive moistener speed");
+		recoverLegacyRecipe();
 		IErrorLogic errorLogic = getErrorLogic();
 		try (var transaction = Transaction.openNested(Transaction.getCurrentUnsafe())) {
 			this.workJournal.updateSnapshots(transaction);
+			// A missing recipe must not rotate another fuel item into the working slot.
+			if (this.pendingProduct == null && inProgress()) {
+				checkRecipe();
+				if (this.currentRecipe == null) return;
+			}
 			// Already running
 			if (this.burnTime > 0 && this.pendingProduct == null) {
 				// Not working if there is no water available.
@@ -201,7 +242,7 @@ public class TileMoistener extends TileBase implements WorldlyContainer, ILiquid
 					return;
 				}
 
-				checkRecipe();
+				if (!inProgress()) checkRecipe();
 
 				if (this.currentRecipe == null) {
 					return;
@@ -260,19 +301,40 @@ public class TileMoistener extends TileBase implements WorldlyContainer, ILiquid
 		return added;
 	}
 
-	public void checkRecipe() {
-		RecipeMap manager = RecipeUtils.getRecipeMap();
-		IMoistenerRecipe sameRec = null;
-		if (manager != null) {
-			sameRec = RecipeUtils.getMoistenerRecipe(manager, getInternalInventory().getItem(InventoryMoistener.SLOT_RESOURCE));
-		}
-		if (this.currentRecipe != sameRec) {
-			this.currentRecipe = sameRec;
-			String id = sameRec == null ? "" : sameRec.getId().toString();
-			if (!this.activeRecipe.equals(id) || sameRec != null && this.timePerItem != sameRec.getTimePerItem()) resetRecipe();
-			this.activeRecipe = id;
-		}
+	private boolean inProgress() {
+		return this.productionTime > 0 && this.productionTime < this.timePerItem;
+	}
 
+	@Nullable
+	private RecipeHolder<IMoistenerRecipe> savedRecipe() {
+		var saved = RecipeManagers.resolveSaved(this.activeRecipe, this.activeRecipeKey, FactoryRecipeTypes.MOISTENER);
+		if (saved == null || this.timePerItem != saved.value().getTimePerItem()
+			|| this.currentProduct == null || !ItemStack.matches(this.currentProduct, saved.value().getProduct())) return null;
+		return saved;
+	}
+
+	public void checkRecipe() {
+		var input = getItem(InventoryMoistener.SLOT_RESOURCE);
+		if (inProgress()) {
+			var saved = savedRecipe();
+			if (saved == null) {
+				if (this.warnedRevision != RecipeManagers.getRecipeReloads()) {
+					this.warnedRevision = RecipeManagers.getRecipeReloads();
+					forestry.Forestry.LOGGER.warn("Paused moistener at {}: missing, ambiguous or incompatible saved recipe '{}'", getBlockPos(), this.activeRecipe);
+				}
+				this.currentRecipe = null;
+			} else {
+				this.activeRecipe = saved.id().identifier().toString();
+				this.activeRecipeKey = true;
+				this.currentRecipe = saved.value().getInput().test(input) ? saved.value() : null;
+			}
+		} else {
+			var holder = RecipeUtils.getMoistenerRecipeHolder(RecipeUtils.getRecipeMap(), input);
+			this.currentRecipe = holder == null ? null : holder.value();
+			this.activeRecipe = holder == null ? "" : holder.id().identifier().toString();
+			this.activeRecipeKey = holder != null;
+			resetRecipe();
+		}
 		getErrorLogic().setCondition(this.currentRecipe == null, ForestryError.NO_RECIPE);
 	}
 

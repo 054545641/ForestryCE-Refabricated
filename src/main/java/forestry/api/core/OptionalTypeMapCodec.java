@@ -57,6 +57,7 @@ final class OptionalTypeMapCodec<V, T> extends MapCodec<V> {
 	@Override
 	public <O> DataResult<V> decode(DynamicOps<O> ops, MapLike<O> input) {
 		O typeValue = input.get(this.typeKey);
+		if (RecipeCodecs.isExplicitNull(ops, input, this.typeKey)) return DataResult.error(() -> "Invalid null " + this.typeKey);
 		DataResult<T> type = typeValue == null
 			? DataResult.success(this.defaultType.get())
 			: Identifier.CODEC.parse(ops, typeValue).flatMap(this::byId);

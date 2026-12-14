@@ -66,6 +66,11 @@ public interface IChromosome<V> {
 	interface IReferenceResolver<R> {
 		R get(Identifier id);
 
+		/** Resolve an existing genome for gameplay or display. Removed definitions may have a fallback here only. */
+		default R getForGenome(Identifier id) {
+			return get(id);
+		}
+
 		/**
 		 * @return The default dominance of the referenced value (its declared {@code isDominant()}). Used when a
 		 * reference allele is created from an id without an explicit dominance (default genomes, genome overrides).

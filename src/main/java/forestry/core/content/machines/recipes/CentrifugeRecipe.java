@@ -1,10 +1,11 @@
 package forestry.core.content.machines.recipes;
 
+import java.util.Optional;
 import forestry.api.core.machines.IForestryRecipe;
-import com.google.common.base.Preconditions;
-import com.mojang.serialization.Codec;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import io.netty.handler.codec.DecoderException;
+import io.netty.handler.codec.EncoderException;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -24,33 +25,60 @@ import forestry.api.core.IProduct;
 import forestry.api.core.machines.ICentrifugeRecipe;
 import forestry.core.content.machines.features.FactoryRecipeTypes;
 
-public class CentrifugeRecipe implements ICentrifugeRecipe {
+import static forestry.core.content.machines.inventory.InventoryCentrifuge.SLOT_PRODUCT_COUNT;
+
+public class CentrifugeRecipe extends MachineRecipe implements ICentrifugeRecipe {
+	private static final String PRODUCT_COUNT_ERROR = "Centrifuge recipes require 1 to " + SLOT_PRODUCT_COUNT + " products";
+	// Early v3 servers could send any number of products. Bound the work spent skipping
+	// an obsolete declaration without changing the nine-slot limit for new recipes.
+	private static final int MAX_LEGACY_PRODUCTS = 256;
+	private static final StreamCodec<RegistryFriendlyByteBuf, List<IProduct>> PRODUCTS_STREAM_CODEC =
+		StreamCodec.of((buffer, products) -> {
+			if (products.isEmpty() || products.size() > SLOT_PRODUCT_COUNT) throw new EncoderException(PRODUCT_COUNT_ERROR);
+			IProduct.LIST_STREAM_CODEC.encode(buffer, products);
+		}, buffer -> {
+			int count = buffer.readVarInt();
+			if (count < 0 || count > MAX_LEGACY_PRODUCTS) throw new DecoderException("Invalid legacy centrifuge product count " + count);
+			if (count > SLOT_PRODUCT_COUNT) {
+				// v3 has no per-recipe byte length. Consume every element to preserve the next recipe.
+				for (int i = 0; i < count; i++) IProduct.STREAM_CODEC.decode(buffer);
+				return List.of();
+			}
+			var products = new ArrayList<IProduct>(count);
+			for (int i = 0; i < count; i++) products.add(IProduct.STREAM_CODEC.decode(buffer));
+			return products;
+		});
+
 	private static final MapCodec<CentrifugeRecipe> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
-		Identifier.CODEC.fieldOf("id").forGetter(CentrifugeRecipe::getId),
-		Codec.INT.fieldOf("time").forGetter(CentrifugeRecipe::getProcessingTime),
-		Ingredient.CODEC.fieldOf("input").forGetter(CentrifugeRecipe::getInput),
-		IProduct.LIST_CODEC.fieldOf("products").forGetter(CentrifugeRecipe::getAllProducts)
+		LEGACY_ID.forGetter(recipe -> Optional.empty()),
+		field(POSITIVE, "processing_steps", "time").forGetter(CentrifugeRecipe::getProcessingTime),
+		field(Ingredient.CODEC, "ingredient", "input").forGetter(CentrifugeRecipe::getInput),
+		nonEmptyList(IProduct.CODEC, SLOT_PRODUCT_COUNT).fieldOf("products").forGetter(CentrifugeRecipe::getAllProducts)
 	).apply(instance, CentrifugeRecipe::new));
 	private static final StreamCodec<RegistryFriendlyByteBuf, CentrifugeRecipe> STREAM_CODEC = StreamCodec.composite(
-		Identifier.STREAM_CODEC, CentrifugeRecipe::getId,
-		ByteBufCodecs.INT, CentrifugeRecipe::getProcessingTime,
+		WIRE_ID, CentrifugeRecipe::legacyId,
+		ByteBufCodecs.VAR_INT, CentrifugeRecipe::getProcessingTime,
 		Ingredient.CONTENTS_STREAM_CODEC, CentrifugeRecipe::getInput,
-		IProduct.LIST_STREAM_CODEC, CentrifugeRecipe::getAllProducts,
+		PRODUCTS_STREAM_CODEC, CentrifugeRecipe::getAllProducts,
 		CentrifugeRecipe::new
 	);
 
-	private final Identifier id;
 	private final int processingTime;
 	private final Ingredient input;
 	private final List<IProduct> products;
 
 	public CentrifugeRecipe(Identifier id, int processingTime, Ingredient input, List<IProduct> products) {
-		Preconditions.checkNotNull(id, "Recipe identifier cannot be null");
+		this(Optional.of(id), processingTime, input, products);
+		if (this.products.isEmpty()) throw new IllegalArgumentException(PRODUCT_COUNT_ERROR);
+	}
 
-		this.id = id;
+	// Only the legacy network decoder can supply an empty list. It denotes a disabled recipe.
+	private CentrifugeRecipe(Optional<Identifier> id, int processingTime, Ingredient input, List<IProduct> products) {
+		super(id);
+		if (products.size() > SLOT_PRODUCT_COUNT) throw new IllegalArgumentException(PRODUCT_COUNT_ERROR);
 		this.processingTime = processingTime;
 		this.input = input;
-		this.products = products;
+		this.products = List.copyOf(products);
 	}
 
 	@Override
@@ -93,11 +121,6 @@ public class CentrifugeRecipe implements ICentrifugeRecipe {
 	}
 
 	@Override
-	public Identifier getId() {
-		return this.id;
-	}
-
-	@Override
 	public RecipeSerializer<? extends IForestryRecipe> getSerializer() {
 		return FactoryRecipeTypes.CENTRIFUGE.serializer();
 	}
@@ -108,7 +131,4 @@ public class CentrifugeRecipe implements ICentrifugeRecipe {
 	}
 
 	public static final RecipeSerializer<CentrifugeRecipe> SERIALIZER = new RecipeSerializer<>(CODEC, STREAM_CODEC);
-
-	private static class NetworkCodecs {
-	}
 }

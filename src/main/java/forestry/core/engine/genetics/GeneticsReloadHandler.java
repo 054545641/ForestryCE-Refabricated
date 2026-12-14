@@ -1,6 +1,7 @@
 package forestry.core.engine.genetics;
 
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -50,12 +51,16 @@ public final class GeneticsReloadHandler {
 			lookup.put(species.id(), species);
 		}
 		ImmutableList.Builder<IMutation<S>> builder = ImmutableList.builder();
-		for (RecipeHolder<MutationRecipe> holder : rm.byType(featureType.type())) {
-			Mutation<S> mutation = holder.value().toMutation(type, lookup::get);
-			if (mutation != null) {
+		// Network recipe maps and genetic snapshots need not arrive in the same iteration order.
+		var recipes = rm.byType(featureType.type()).stream()
+			.sorted(Comparator.comparing(holder -> holder.id().identifier())).toList();
+		for (RecipeHolder<MutationRecipe> holder : recipes) {
+			try {
+				Mutation<S> mutation = holder.value().toMutation(type, lookup::get);
+				if (mutation == null) throw new IllegalArgumentException("Unknown or mismatched species");
 				builder.add(mutation);
-			} else {
-				throw new IllegalArgumentException("Unknown or mismatched species in mutation " + holder.id());
+			} catch (IllegalArgumentException error) {
+				throw new IllegalArgumentException("Invalid mutation " + holder.id().identifier() + ": " + error.getMessage(), error);
 			}
 		}
 		ImmutableList<IMutation<S>> mutations = builder.build();

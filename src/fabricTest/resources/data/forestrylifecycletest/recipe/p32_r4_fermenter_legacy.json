@@ -1,0 +1,12 @@
+{
+  "type": "forestry:fermenter",
+  "id": "forestrylifecycletest:p32_r4_fermenter_legacy",
+  "resource": "minecraft:quartz",
+  "fermentationValue": 250,
+  "modifier": 2,
+  "output": "forestry:biomass",
+  "fluidResource": {
+    "id": "minecraft:water",
+    "amount": 250
+  }
+}

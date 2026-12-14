@@ -30,10 +30,20 @@ tasks.register('generateF3ResourcesAgain', JavaExec) {
     args projectDir.absolutePath, layout.buildDirectory.dir('generated/f3-repeated').get().asFile.absolutePath
 }
 
+tasks.register('checkFabricRecipeMigration', JavaExec) {
+    group = 'verification'
+    description = 'Checks equivalent and conflicting legacy recipe fields using the runtime test fixtures.'
+    dependsOn tasks.named('resourceGeneratorClasses')
+    classpath = sourceSets.resourceGenerator.runtimeClasspath
+    mainClass = 'groovy.ui.GroovyMain'
+    args file('src/resourceGeneratorTest/groovy/forestry/datagen/FabricRecipeMigrationTest.groovy'),
+        file('src/fabricTest/resources/forestry-recipe-aliases.json')
+}
+
 tasks.register('checkFabricDatagen') {
     group = 'verification'
     description = 'Compares native Fabric datagen, release preparation and an independent repeated generation byte-for-byte.'
-    dependsOn 'runDatagen', 'prepareF3Resources', 'generateF3ResourcesAgain'
+    dependsOn 'runDatagen', 'prepareF3Resources', 'generateF3ResourcesAgain', 'checkFabricRecipeMigration'
     doLast {
         def snapshot = { File root ->
             fileTree(root).matching { exclude '.cache/**' }.files.sort().collectEntries { input ->
@@ -47,9 +57,45 @@ tasks.register('checkFabricDatagen') {
         if (prepared.isEmpty() || prepared != nativeOutput || prepared != repeated) throw new GradleException('Fabric datagen is incomplete or nondeterministic')
         def report = new groovy.json.JsonSlurper().parse(destination.get().file('resource-report.json').asFile)
         if (report.values().any { !it.deferredRecipes.isEmpty() }) throw new GradleException('Full Fabric generation deferred recipes')
+        // Runtime codecs also accept old declarations. A successful game launch alone cannot detect
+        // an accidental rollback of the generated pack or a misplaced nested ID.
+        def shapes = [
+            bee_mutation: ['first', 'second', 'result', 'chance'],
+            tree_mutation: ['first', 'second', 'result', 'chance'],
+            butterfly_mutation: ['first', 'second', 'result', 'chance'],
+            carpenter: ['processing_steps', 'recipe'],
+            centrifuge: ['processing_steps', 'ingredient', 'products'],
+            fabricator: ['fluid_ingredient', 'recipe'],
+            fabricator_smelting: ['ingredient', 'result_fluid', 'melting_point'],
+            fermenter: ['fermentation_value', 'result_amount_multiplier', 'result_fluid', 'fluid_ingredient'],
+            hygroregulator: ['input_fluid', 'retain_time', 'humidity_steps', 'temperature_steps'],
+            moistener: ['ingredient', 'result', 'processing_time'],
+            smelter: ['ingredients', 'result', 'processing_steps'],
+            squeezer: ['processing_steps', 'ingredients', 'fluid_product', 'remnants_chance'],
+            squeezer_container: ['empty_container', 'processing_steps', 'remnants', 'remnants_chance'],
+            still: ['processing_steps', 'fluid_ingredient', 'result_fluid']
+        ]
+        def recipeKeys = new TreeMap<String, String>()
+        def parser = new groovy.json.JsonSlurper()
+        prepared.keySet().each { path ->
+            def match = path =~ /^[^\/]+\/data\/([^\/]+)\/recipe\/(.+)\.json$/
+            if (!match.matches()) return
+            def json = parser.parse(destination.get().file(path).asFile)
+            if (!json.type?.startsWith('forestry:')) return
+            def fields = shapes[json.type.substring('forestry:'.length())]
+            if (fields == null) return
+            if (json.containsKey('id') || !json.keySet().containsAll(fields))
+                throw new GradleException("Unexpected generated recipe format: $path")
+            if (fields.contains('recipe') && (json.containsKey('result') || !json.recipe.result?.id ||
+                !(json.recipe.type in ['minecraft:crafting_shaped', 'minecraft:crafting_shapeless'])))
+                throw new GradleException("Invalid nested recipe or result: $path")
+            String key = match.group(1) + ':' + match.group(2)
+            if (recipeKeys.put(key, json.type) != null) throw new GradleException("Duplicate recipe key: $key")
+        }
+        if (recipeKeys.size() != 755) throw new GradleException("Expected 755 machine and mutation recipes, got ${recipeKeys.size()}")
         def evidence = layout.buildDirectory.file('reports/f3/datagen.json').get().asFile
         evidence.parentFile.mkdirs()
-        evidence.setText(groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson([status: 'passed', files: prepared.size(), sha256: prepared])) + '\n', 'UTF-8')
-        logger.lifecycle("FORESTRY_F3_DATAGEN_VERIFIED files=${prepared.size()}")
+        evidence.setText(groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson([status: 'passed', files: prepared.size(), recipeKeys: recipeKeys, sha256: prepared])) + '\n', 'UTF-8')
+        logger.lifecycle("FORESTRY_F3_DATAGEN_VERIFIED files=${prepared.size()} recipes=${recipeKeys.size()}")
     }
 }

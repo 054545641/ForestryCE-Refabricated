@@ -53,8 +53,8 @@ public class HasFlowersCache implements INbtWritable, INbtReadable, IStreamable 
 		public final Vec3i territory;
 		public Iterator<BlockPos.MutableBlockPos> areaIterator;
 
-		public FlowerData(IBee queen, IBeeHousing housing) {
-			this.flowerType = queen.getGenome().resolveActive(BeeChromosomes.FLOWER_TYPE);
+		public FlowerData(IBee queen, IBeeHousing housing, IFlowerType flowerType) {
+			this.flowerType = flowerType;
 			this.territory = queen.getGenome().getActiveValue(BeeChromosomes.TERRITORY);
 			this.areaIterator = queen.getAreaIterator(housing);
 		}
@@ -64,12 +64,21 @@ public class HasFlowersCache implements INbtWritable, INbtReadable, IStreamable 
 		}
 	}
 
-	public void update(IBee queen, IBeeHousing beeHousing) {
-		if (this.flowerData == null) {
-			this.flowerData = new FlowerData(queen, beeHousing);
+	// A live queen can keep the same stack and gene ID while a reload changes the resolved flower type.
+	private void refreshFlowerData(IBee queen, IBeeHousing housing) {
+		IGenome genome = queen.getGenome();
+		IFlowerType type = genome.resolveActive(BeeChromosomes.FLOWER_TYPE);
+		if (this.flowerData == null || this.flowerData.flowerType != type ||
+			!this.flowerData.territory.equals(genome.getActiveValue(BeeChromosomes.TERRITORY))) {
+			this.flowerData = new FlowerData(queen, housing, type);
 			this.flowerCoords.clear();
 			this.flowers.clear();
+			this.needsSync = true;
 		}
+	}
+
+	public void update(IBee queen, IBeeHousing beeHousing) {
+		refreshFlowerData(queen, beeHousing);
 		Level level = beeHousing.getLevel();
         this.tickHelper.onTick();
 
@@ -111,15 +120,7 @@ public class HasFlowersCache implements INbtWritable, INbtReadable, IStreamable 
 	}
 
 	public void onNewQueen(IBee queen, IBeeHousing housing) {
-		if (this.flowerData != null) {
-			IGenome genome = queen.getGenome();
-			IFlowerType flowerType = genome.resolveActive(BeeChromosomes.FLOWER_TYPE);
-			if (this.flowerData.flowerType != flowerType || !this.flowerData.territory.equals(genome.getActiveValue(BeeChromosomes.TERRITORY))) {
-                this.flowerData = new FlowerData(queen, housing);
-                this.flowerCoords.clear();
-                this.flowers.clear();
-			}
-		}
+		if (this.flowerData != null) refreshFlowerData(queen, housing);
 	}
 
 	public List<BlockPos> getFlowerCoords() {
@@ -144,6 +145,7 @@ public class HasFlowersCache implements INbtWritable, INbtReadable, IStreamable 
 
 	public void forceLookForFlowers(IBee queen, IBeeHousing housing) {
 		if (this.flowerData != null) {
+			refreshFlowerData(queen, housing);
             this.flowerCoords.clear();
             this.flowers.clear();
             this.flowerData.resetIterator(queen, housing);

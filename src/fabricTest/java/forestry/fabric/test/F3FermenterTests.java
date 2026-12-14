@@ -87,11 +87,13 @@ public final class F3FermenterTests {
 
     @GameTest
     public void productionRecipesWorkWithEveryProductionFuel(GameTestHelper test) {
-        var recipes = RecipeUtils.getRecipes(RecipeUtils.getRecipeMap(test.getLevel()), FactoryRecipeTypes.FERMENTER)
-            .filter(recipe -> recipe.getId().getNamespace().equals("forestry")).toList();
+        var recipes = RecipeUtils.getRecipeHolders(RecipeUtils.getRecipeMap(test.getLevel()), FactoryRecipeTypes.FERMENTER)
+            .filter(holder -> holder.id().identifier().getNamespace().equals("forestry")).toList();
         require(recipes.size() == 19, "Expected all 19 production fermenter recipes");
-        for (var recipe : recipes) {
-            Item resource = switch (recipe.getId().getPath().substring("fermenter/".length()).replace("_honey", "").replace("_juice", "")) {
+        for (var holder : recipes) {
+            var recipe = holder.value();
+            var key = holder.id().identifier();
+            Item resource = switch (key.getPath().substring("fermenter/".length()).replace("_honey", "").replace("_juice", "")) {
                 case "sapling" -> Items.OAK_SAPLING;
                 case "cactus" -> Items.CACTUS;
                 case "mushroom" -> Items.BROWN_MUSHROOM;
@@ -99,7 +101,7 @@ public final class F3FermenterTests {
                 case "sugar_cane" -> Items.SUGAR_CANE;
                 case "wheat" -> Items.WHEAT;
                 case "honeydew" -> BuiltInRegistries.ITEM.getValue(id("honeydew"));
-                default -> throw new AssertionError("Missing fermenter fixture: " + recipe.getId());
+                default -> throw new AssertionError("Missing fermenter fixture: " + key);
             };
             for (String fuelName : List.of("fertilizer", "compost", "mulch")) {
                 TileFermenter machine = freshMachine(test);
@@ -110,16 +112,16 @@ public final class F3FermenterTests {
                 insertItem(machine, new ItemStack(fuel, 2));
                 insertFluid(machine, recipe.getInputFluid().withAmount(FluidUnits.fromMilliBuckets(recipe.getFermentationValue() + 100)));
                 supplyEnergy(machine, machine.getEnergyPerWorkCycle());
-                require(machine.hasWork(), "Production recipe unavailable: " + recipe.getId() + " / " + fuelName);
+                require(machine.hasWork(), "Production recipe unavailable: " + key + " / " + fuelName);
                 int cycles = Math.ceilDiv(recipe.getFermentationValue(), definition.fermentPerCycle());
                 for (int step = 0; step < machine.getStepsPerWorkCycle() + cycles - 1; step++) {
-                    require(machine.processWorkStep(), "Production recipe stalled: " + recipe.getId() + " / " + fuelName);
+                    require(machine.processWorkStep(), "Production recipe stalled: " + key + " / " + fuelName);
                 }
                 require(machine.getItem(InventoryFermenter.SLOT_RESOURCE).isEmpty()
-                    && machine.getItem(InventoryFermenter.SLOT_FUEL).getCount() == 1, "Recipe consumed the wrong item counts: " + recipe.getId());
-                require(machine.getTankManager().getTank(0).getAmount() == FluidUnits.fromMilliBuckets(100), "Recipe consumed the wrong fluid amount: " + recipe.getId());
-                require(machine.getTankManager().getTank(1).getFluid().equals(FluidVolume.milliBuckets(recipe.getOutput(), Math.round(recipe.getFermentationValue() * recipe.getModifier()))), "Recipe produced the wrong fluid or amount: " + recipe.getId());
-                require(machine.getEnergyManager().getAmount() == 0 && machine.getWorkCounter() == 0, "Batch charged the wrong energy: " + recipe.getId());
+                    && machine.getItem(InventoryFermenter.SLOT_FUEL).getCount() == 1, "Recipe consumed the wrong item counts: " + key);
+                require(machine.getTankManager().getTank(0).getAmount() == FluidUnits.fromMilliBuckets(100), "Recipe consumed the wrong fluid amount: " + key);
+                require(machine.getTankManager().getTank(1).getFluid().equals(FluidVolume.milliBuckets(recipe.getOutput(), Math.round(recipe.getFermentationValue() * recipe.getModifier()))), "Recipe produced the wrong fluid or amount: " + key);
+                require(machine.getEnergyManager().getAmount() == 0 && machine.getWorkCounter() == 0, "Batch charged the wrong energy: " + key);
                 require(machine.saveCustomOnly(test.getLevel().registryAccess()).getIntOr("FuelBurnTime", 0) == definition.burnDuration() - cycles, "Fuel burn credit changed: " + fuelName);
                 var fluids = FluidStorage.SIDED.find(test.getLevel(), machine.getBlockPos(), Direction.DOWN);
                 long productAmount = machine.getTankManager().getTank(1).getAmount();
@@ -209,7 +211,7 @@ public final class F3FermenterTests {
         restored.getTankManager().getTank(0).setFluid(FluidVolume.milliBuckets(Fluids.WATER, 194));
         for (int step = 0; step < 4; step++) require(restored.processWorkStep(), "Loaded batch lost its paid work, fuel or active recipe");
         require(restored.getTankManager().getTank(0).isEmpty() && restored.getWorkCounter() == 0 && restored.getEnergyManager().getAmount() == 0, "Loaded batch consumed the wrong water or energy");
-        require(restored.getTankManager().getTank(1).getAmount() == FluidUnits.fromMilliBuckets(4 * Math.round(56 * modifier) + Math.round(26 * modifier)), "Loaded batch lost its genetic yield modifier");
+        require(restored.getTankManager().getTank(1).getAmount() == FluidUnits.fromMilliBuckets(Math.round(250 * modifier)), "Loaded batch lost its genetic yield modifier");
         require(restored.saveCustomOnly(test.getLevel().registryAccess()).getIntOr("FuelBurnTime", 0) == 195, "Saved fuel credit was lost or spent twice");
         test.succeed();
     }

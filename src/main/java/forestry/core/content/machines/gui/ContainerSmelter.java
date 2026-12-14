@@ -8,14 +8,17 @@ import forestry.core.platform.gui.slots.SlotFiltered;
 import forestry.core.platform.gui.slots.SlotLocked;
 import forestry.core.platform.gui.slots.SlotOutput;
 import forestry.core.platform.network.packets.PacketItemStackDisplay;
+import forestry.core.platform.recipes.RecipeManagers;
 import forestry.core.platform.tile.TileUtil;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 
 public class ContainerSmelter extends ContainerSocketed<TileSmelter> {
 	private ItemStack oldCraftPreview = ItemStack.EMPTY;
+	private int recipeRevision = -1;
 
 	public static ContainerSmelter fromNetwork(int windowId, Inventory inv, FriendlyByteBuf data) {
 		TileSmelter tile = TileUtil.getTile(inv.player.level(), data.readBlockPos(), TileSmelter.class);
@@ -36,21 +39,30 @@ public class ContainerSmelter extends ContainerSocketed<TileSmelter> {
 		}
 
 		// Craft Preview display
+		refreshPreviewOnReload();
 		this.addSlot(new SlotLocked(this.tile.getCraftPreviewInventory(), 0, 95, 39));
 
 		// Product Inventory
 		this.addSlot(new SlotOutput(this.tile, InventorySmelter.SLOT_OUTPUT, 139, 39));
 	}
 
+	private void refreshPreviewOnReload() {
+		if (this.tile.getLevel() instanceof ServerLevel && this.recipeRevision != RecipeManagers.getRecipeReloads()) {
+			this.tile.refreshCraftPreview();
+			this.recipeRevision = RecipeManagers.getRecipeReloads();
+		}
+	}
+
 	@Override
 	public void broadcastChanges() {
+		refreshPreviewOnReload();
 		super.broadcastChanges();
 
 		Container craftPreviewInventory = this.tile.getCraftPreviewInventory();
 
 		ItemStack newCraftPreview = craftPreviewInventory.getItem(0);
 		if (!ItemStack.matches(this.oldCraftPreview, newCraftPreview)) {
-			this.oldCraftPreview = newCraftPreview;
+			this.oldCraftPreview = newCraftPreview.copy();
 
 			PacketItemStackDisplay packet = new PacketItemStackDisplay(this.tile, newCraftPreview);
 			sendPacketToListeners(packet);

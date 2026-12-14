@@ -15,6 +15,7 @@ import forestry.core.platform.fluids.TankManager;
 import forestry.core.platform.inventory.InventoryAdapterTile;
 import forestry.core.platform.inventory.InventoryGhostCrafting;
 import forestry.core.platform.inventory.wrappers.InventoryMapper;
+import forestry.core.platform.recipes.RecipeManagers;
 import forestry.core.platform.render.TankRenderInfo;
 import forestry.core.platform.tile.IItemStackDisplay;
 import forestry.core.platform.tile.ILiquidTankTile;
@@ -23,6 +24,7 @@ import forestry.core.platform.util.InventoryUtil;
 import forestry.core.platform.util.RecipeUtils;
 import forestry.core.content.machines.blocks.BlockFactoryPlain;
 import forestry.core.content.machines.features.FactoryTiles;
+import forestry.core.content.machines.features.FactoryRecipeTypes;
 import forestry.core.content.machines.gui.ContainerCarpenter;
 import forestry.core.content.machines.inventory.InventoryCarpenter;
 import net.minecraft.core.BlockPos;
@@ -38,6 +40,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ResultContainer;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import forestry.api.core.fluids.FluidVolume;
@@ -61,12 +64,13 @@ public class TileCarpenter extends TilePowered implements WorldlyContainer, ILiq
 
 	@Nullable
 	private ICarpenterRecipe currentRecipe;
-	private record ProcessingState(ICarpenterRecipe recipe, ItemStack preview) {}
-	@Override protected Object captureProcessingState() { return new ProcessingState(this.currentRecipe, this.craftPreviewInventory.getItem(0).copy()); }
+	private int recipeRevision = -1;
+	private record ProcessingState(ICarpenterRecipe recipe, int revision) {}
+	@Override protected Object captureProcessingState() { return new ProcessingState(this.currentRecipe, this.recipeRevision); }
 	@Override protected void restoreProcessingState(Object state) {
 		var previous = (ProcessingState) state;
 		this.currentRecipe = previous.recipe();
-		this.craftPreviewInventory.setItem(0, previous.preview());
+		this.recipeRevision = previous.revision();
 	}
 
 	private ItemStack getBoxStack() {
@@ -74,9 +78,9 @@ public class TileCarpenter extends TilePowered implements WorldlyContainer, ILiq
 	}
 
 	public TileCarpenter(BlockPos pos, BlockState state) {
-		super(FactoryTiles.CARPENTER.tileType(), pos, state, 1100, Constants.MACHINE_MAX_ENERGY);
+		super(FactoryTiles.CARPENTER.tileType(), pos, state, 1100, Constants.MACHINE_MAX_ENERGY, FactoryRecipeTypes.CARPENTER.type());
 		setEnergyPerWorkCycle(ENERGY_PER_WORK_CYCLE);
-        this.resourceTank = new FilteredTank(Constants.PROCESSOR_TANK_CAPACITY).setFilter(FluidRecipeFilter.CARPENTER_INPUT);
+        this.resourceTank = FluidRecipeFilter.CARPENTER_INPUT.applyTo(new FilteredTank(Constants.PROCESSOR_TANK_CAPACITY));
 
         this.craftingInventory = new InventoryGhostCrafting<>(this, 10);
         this.craftPreviewInventory = new ResultContainer();
@@ -104,8 +108,10 @@ public class TileCarpenter extends TilePowered implements WorldlyContainer, ILiq
 		CompoundTag compoundNBT = ValueIOUtil.toTag(input);
 		HolderLookup.Provider registries = input.lookup();
 		super.loadAdditional(input);
+		this.currentRecipe = null;
         this.tankManager.read(compoundNBT, registries);
         this.craftingInventory.read(compoundNBT, registries);
+		recoverLegacyWork();
 	}
 
 	@Override
@@ -120,23 +126,39 @@ public class TileCarpenter extends TilePowered implements WorldlyContainer, ILiq
         this.tankManager.readData(data);
 	}
 
+	@Nullable
+	private RecipeHolder<ICarpenterRecipe> findRecipe() {
+		return RecipeUtils.getCarpenterRecipeHolder(RecipeUtils.getRecipeMap(this.level), paidRecipe(), this.resourceTank.getFluid(), getBoxStack(), this.craftingInventory, this.level);
+	}
+
 	public void checkRecipe(RegistryAccess registryAccess) {
 		if (this.level.isClientSide()) {
 			return;
 		}
 
-		if (this.currentRecipe == null || !this.currentRecipe.matches(this.resourceTank.getFluid(), getBoxStack(), this.craftingInventory, this.level)) {
-			ICarpenterRecipe recipe = RecipeUtils.getCarpenterRecipe(RecipeUtils.getRecipeMap(this.level), this.resourceTank.getFluid(), getBoxStack(), this.craftingInventory, this.level);
-			this.currentRecipe = recipe;
-
-			if (recipe != null) {
-				int recipeTime = this.currentRecipe.getPackagingTime();
-				configureWork(recipe.getId().toString(), recipeTime * STEPS_PER_RECIPE_TIME, recipeTime * ENERGY_PER_RECIPE_TIME);
-
-				ItemStack craftingResult = this.currentRecipe.getResultItem(registryAccess);
-                this.craftPreviewInventory.setItem(0, craftingResult);
+		int revision = RecipeManagers.getRecipeReloads();
+		if (this.recipeRevision != revision || this.currentRecipe == null || this.craftPreviewInventory.isEmpty()
+			|| !this.currentRecipe.matches(this.resourceTank.getFluid(), getBoxStack(), this.craftingInventory, this.level)) {
+			var holder = findRecipe();
+			this.recipeRevision = revision;
+			this.currentRecipe = null;
+			if (holder != null) {
+				int recipeTime = holder.value().getPackagingTime();
+				if (configureWork(holder, recipeTime, STEPS_PER_RECIPE_TIME, ENERGY_PER_RECIPE_TIME)) {
+					this.currentRecipe = holder.value();
+				}
 			} else {
-                this.craftPreviewInventory.setItem(0, ItemStack.EMPTY);
+				canResumeWork();
+			}
+			ItemStack preview = this.currentRecipe == null ? ItemStack.EMPTY : this.currentRecipe.getResultItem(registryAccess);
+			if (!ItemStack.matches(this.craftPreviewInventory.getItem(0), preview)) {
+				this.craftPreviewInventory.setItem(0, preview);
+				var transaction = Transaction.getCurrentUnsafe();
+				// Show the reloaded recipe against the final box and fluid contents, even after rollback.
+				if (transaction != null) transaction.getOpenTransaction(0).addOuterCloseCallback(result -> {
+					var active = hasResolvableWork() ? findRecipe() : null;
+					this.craftPreviewInventory.setItem(0, active == null ? ItemStack.EMPTY : active.value().getResultItem(registryAccess));
+				});
 			}
 		}
 	}
@@ -167,10 +189,13 @@ public class TileCarpenter extends TilePowered implements WorldlyContainer, ILiq
 
 	@Override
 	public boolean workCycle() {
-		if (this.currentRecipe == null) return false;
+		if (this.currentRecipe == null || this.recipeRevision != RecipeManagers.getRecipeReloads()) return false;
 		try (var tx = beginWorkTransaction()) {
-			var fluid = this.currentRecipe.getInputFluid();
-			if (!fluid.isEmpty() && this.resourceTank.extractInternal(fluid.variant(), fluid.getAmount(), tx) != fluid.getAmount()) return false;
+			var ingredient = this.currentRecipe.getFluidIngredient();
+			if (!ingredient.isEmpty()) {
+				var fluid = ingredient.resolve(this.resourceTank.getFluid());
+				if (fluid.isEmpty() || this.resourceTank.extractInternal(fluid.variant(), fluid.amount(), tx) != fluid.amount()) return false;
+			}
 			if (this.currentRecipe.getBox().isPresent()) {
 				ItemStack box = getBoxStack();
 				if (!this.currentRecipe.getBox().get().test(box) || getTransferHandler().getSlot(InventoryCarpenter.SLOT_BOX).extract(ItemVariant.of(box), 1, tx) != 1) return false;
@@ -184,19 +209,9 @@ public class TileCarpenter extends TilePowered implements WorldlyContainer, ILiq
 	}
 
 	private boolean hasLiquidResources() {
-		if (this.currentRecipe == null) {
-			return true;
-		}
-
-		FluidVolume fluid = this.currentRecipe.getInputFluid();
-		if (!fluid.isEmpty()) {
-			FluidVolume drained = FluidHelper.simulateDrain(this.resourceTank.internal(), fluid);
-			if (!FluidVolume.matches(fluid, drained)) {
-				return false;
-			}
-		}
-
-		return true;
+		if (this.currentRecipe == null || this.currentRecipe.getFluidIngredient().isEmpty()) return true;
+		FluidVolume fluid = this.currentRecipe.getFluidIngredient().resolve(this.resourceTank.getFluid());
+		return !fluid.isEmpty() && FluidVolume.matches(fluid, FluidHelper.simulateDrain(this.resourceTank.internal(), fluid));
 	}
 
 	private boolean hasItemVariants() {

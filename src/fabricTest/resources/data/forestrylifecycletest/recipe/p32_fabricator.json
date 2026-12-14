@@ -1,0 +1,22 @@
+{
+  "type": "forestry:fabricator",
+  "fluid_ingredient": {
+    "amount": 75,
+    "ingredient": {
+      "tag": "forestrylifecycletest:p32_inputs"
+    }
+  },
+  "recipe": {
+    "type": "minecraft:crafting_shaped",
+    "pattern": [
+      "XX"
+    ],
+    "key": {
+      "X": "minecraft:echo_shard"
+    },
+    "result": {
+      "id": "minecraft:lapis_lazuli",
+      "count": 2
+    }
+  }
+}

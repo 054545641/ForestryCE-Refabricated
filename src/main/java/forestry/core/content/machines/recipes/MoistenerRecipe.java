@@ -1,8 +1,8 @@
 package forestry.core.content.machines.recipes;
 
+import java.util.Optional;
 import forestry.api.core.machines.IForestryRecipe;
 import com.google.common.base.Preconditions;
-import com.mojang.serialization.Codec;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import forestry.api.core.machines.IMoistenerRecipe;
@@ -18,19 +18,21 @@ import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.RecipeSerializer;
 import net.minecraft.world.item.crafting.RecipeType;
 
-public class MoistenerRecipe implements IMoistenerRecipe {
+public class MoistenerRecipe extends MachineRecipe implements IMoistenerRecipe {
 	private static final MapCodec<MoistenerRecipe> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
-		Identifier.CODEC.fieldOf("id").forGetter(MoistenerRecipe::getId),
-		Ingredient.CODEC.fieldOf("resource").forGetter(MoistenerRecipe::getInput),
-		ItemStackTemplate.CODEC.fieldOf("product").forGetter(r -> r.product),
-		Codec.INT.fieldOf("time").forGetter(MoistenerRecipe::getTimePerItem)
+		LEGACY_ID.forGetter(recipe -> Optional.empty()),
+		field(Ingredient.CODEC, "ingredient", "resource").forGetter(MoistenerRecipe::getInput),
+		field(ItemStackTemplate.CODEC, "result", "product").forGetter(r -> r.product),
+		field(POSITIVE, "processing_time", "time").forGetter(MoistenerRecipe::getTimePerItem)
 	).apply(instance, MoistenerRecipe::new));
-	private static final StreamCodec<RegistryFriendlyByteBuf, MoistenerRecipe> STREAM_CODEC = StreamCodec.of(
-		NetworkCodecs::toNetwork,
-		NetworkCodecs::fromNetwork
+	private static final StreamCodec<RegistryFriendlyByteBuf, MoistenerRecipe> STREAM_CODEC = StreamCodec.composite(
+		WIRE_ID, MoistenerRecipe::legacyId,
+		Ingredient.CONTENTS_STREAM_CODEC, MoistenerRecipe::getInput,
+		ItemStackTemplate.STREAM_CODEC, recipe -> recipe.product,
+		ByteBufCodecs.VAR_INT, MoistenerRecipe::getTimePerItem,
+		MoistenerRecipe::new
 	);
 
-	private final Identifier id;
 	private final int timePerItem;
 	private final Ingredient resource;
 	private final ItemStackTemplate product;
@@ -40,11 +42,14 @@ public class MoistenerRecipe implements IMoistenerRecipe {
 	}
 
 	public MoistenerRecipe(Identifier id, Ingredient resource, ItemStackTemplate product, int timePerItem) {
-		Preconditions.checkNotNull(id, "Recipe identifier cannot be null");
+		this(Optional.of(id), resource, product, timePerItem);
+	}
+
+	private MoistenerRecipe(Optional<Identifier> id, Ingredient resource, ItemStackTemplate product, int timePerItem) {
+		super(id);
 		Preconditions.checkNotNull(resource, "Resource cannot be null");
 		Preconditions.checkNotNull(product, "Product cannot be null");
 
-		this.id = id;
 		this.timePerItem = timePerItem;
 		this.resource = resource;
 		this.product = product;
@@ -71,11 +76,6 @@ public class MoistenerRecipe implements IMoistenerRecipe {
 	}
 
 	@Override
-	public Identifier getId() {
-		return id;
-	}
-
-	@Override
 	public RecipeSerializer<? extends IForestryRecipe> getSerializer() {
 		return FactoryRecipeTypes.MOISTENER.serializer();
 	}
@@ -86,23 +86,4 @@ public class MoistenerRecipe implements IMoistenerRecipe {
 	}
 
 	public static final RecipeSerializer<MoistenerRecipe> SERIALIZER = new RecipeSerializer<>(CODEC, STREAM_CODEC);
-
-	private static class NetworkCodecs {
-
-		private static MoistenerRecipe fromNetwork(RegistryFriendlyByteBuf buffer) {
-			Identifier recipeId = Identifier.STREAM_CODEC.decode(buffer);
-			Ingredient resource = Ingredient.CONTENTS_STREAM_CODEC.decode(buffer);
-			ItemStackTemplate product = ItemStackTemplate.STREAM_CODEC.decode(buffer);
-			int timePerItem = ByteBufCodecs.VAR_INT.decode(buffer);
-
-			return new MoistenerRecipe(recipeId, resource, product, timePerItem);
-		}
-
-		private static void toNetwork(RegistryFriendlyByteBuf buffer, MoistenerRecipe recipe) {
-			Identifier.STREAM_CODEC.encode(buffer, recipe.id);
-			Ingredient.CONTENTS_STREAM_CODEC.encode(buffer, recipe.resource);
-			ItemStackTemplate.STREAM_CODEC.encode(buffer, recipe.product);
-			ByteBufCodecs.VAR_INT.encode(buffer, recipe.timePerItem);
-		}
-	}
 }

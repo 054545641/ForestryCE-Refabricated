@@ -1,5 +1,6 @@
 package forestry.core.content.machines.inventory;
 
+import forestry.api.core.machines.ICentrifugeRecipe;
 import forestry.core.platform.inventory.InventoryAdapterTile;
 import forestry.core.platform.util.RecipeUtils;
 import forestry.core.platform.util.SlotUtil;
@@ -18,7 +19,17 @@ public class InventoryCentrifuge extends InventoryAdapterTile<TileCentrifuge> {
 
 	@Override
 	public boolean canSlotAccept(int slotIndex, ItemStack stack) {
-		return slotIndex == SLOT_RESOURCE && RecipeUtils.getCentrifugeRecipe(RecipeUtils.getRecipeMap(this.tile.getLevel()), stack) != null;
+		if (slotIndex != SLOT_RESOURCE) return false;
+		var recipe = RecipeUtils.getCentrifugeRecipe(RecipeUtils.getRecipeMap(this.tile.getLevel()), stack);
+		return recipe != null && hasValidProducts(recipe);
+	}
+
+	/** Addon recipes can bypass the serializer. Check declarations without sampling dynamic products. */
+	public static boolean hasValidProducts(ICentrifugeRecipe recipe) {
+		var products = recipe.getAllProducts();
+		if (products == null || products.isEmpty() || products.size() > SLOT_PRODUCT_COUNT) return false;
+		for (var product : products) if (product == null) return false;
+		return true;
 	}
 
 	@Override

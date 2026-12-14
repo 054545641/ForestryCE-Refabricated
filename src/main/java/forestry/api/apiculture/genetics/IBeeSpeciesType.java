@@ -1,6 +1,7 @@
 package forestry.api.apiculture.genetics;
 
 import com.mojang.authlib.GameProfile;
+import forestry.api.apiculture.ForestryBeeEffects;
 import forestry.api.apiculture.IActivityType;
 import forestry.api.apiculture.IApiaristTracker;
 import forestry.api.apiculture.IBeeJubilance;
@@ -33,6 +34,15 @@ public interface IBeeSpeciesType extends ISpeciesType<IBeeSpecies, IBee> {
 	 * @return The bee effect registered with the given ID. Backs the {@code bee_effect} reference chromosome.
 	 */
 	IBeeEffect getBeeEffect(Identifier id);
+
+	/** Resolve a bee's stored effect after a datapack change. New definitions use the strict lookup. */
+	default IBeeEffect getBeeEffectOrDefault(Identifier id) {
+		try {
+			return getBeeEffect(id);
+		} catch (IllegalArgumentException missing) {
+			return getBeeEffect(ForestryBeeEffects.NONE);
+		}
+	}
 
 	/**
 	 * @return The activity type registered with the given ID. Backs the {@code activity} reference chromosome.

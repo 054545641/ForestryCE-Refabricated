@@ -1,0 +1,7 @@
+{
+  "type": "forestry:smelter",
+  "id": "forestrylifecycletest:p2_smelter",
+  "inputs": [{ "ingredient": "minecraft:amethyst_block", "count": 2 }],
+  "output": { "ingredient": "#forestrylifecycletest:p2_alloys", "count": 4 },
+  "processingTime": 2
+}

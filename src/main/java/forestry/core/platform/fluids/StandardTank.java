@@ -131,7 +131,8 @@ public class StandardTank extends CommitParticipant<StandardTank.Contents> imple
         long restoredCapacity = initialCapacity;
         if (variableCapacity) {
             if (tag.contains("capacity")) {
-                long savedCapacity = tag.getLong("capacity").orElseThrow(() -> new IllegalArgumentException("Invalid tank capacity"));
+                long savedCapacity = FluidUnits.AMOUNT.parse(NbtOps.INSTANCE, tag.get("capacity"))
+                    .getOrThrow(error -> new IllegalArgumentException("Invalid tank capacity: " + error));
                 restoredCapacity = tag.getIntOr("schema", 1) == 1 ? FluidUnits.fromMilliBuckets(savedCapacity) : savedCapacity;
             } else restoredCapacity = Math.max(initialCapacity, value.amount());
         }

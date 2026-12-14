@@ -25,9 +25,31 @@
       "forestry.fabric.test.F2BackpackTests",
       "forestry.fabric.test.F2StorageTests",
       "forestry.fabric.test.F2ContainerTests",
+      "forestry.fabric.test.P32IngredientTests",
+      "forestry.fabric.test.P32RecipeTests",
+      "forestry.fabric.test.P32FluidMachineTests",
+      "forestry.fabric.test.P33MutationTests",
+      "forestry.fabric.test.R3MigrationTests",
+      "forestry.fabric.test.R5RecipeMigrationTests",
+      "forestry.fabric.test.R6HygroregulatorTests",
+      "forestry.fabric.test.R7ClimateTests",
+      "forestry.fabric.test.R2MutationTests",
+      "forestry.fabric.test.R9CentrifugeTests",
+      "forestry.fabric.test.R10FluidAmountTests",
+      "forestry.fabric.test.R11SqueezerTests",
+      "forestry.fabric.test.R8MutationTests",
+      "forestry.fabric.test.R12FermenterTests",
+      "forestry.fabric.test.N2GeneticsTests",
+      "forestry.fabric.test.N8WorkIdentityTests",
+      "forestry.fabric.test.N10SelectionTests",
+      "forestry.fabric.test.N11SnapshotTests",
+      "forestry.fabric.test.N12GeneticsTests",
+      "forestry.fabric.test.AlloyCompatibilityTests",
+      "forestry.fabric.test.N6NumericTests",
       "forestry.fabric.test.F2RecipeTests"
     ],
     "fabric-client-gametest": [
+      "forestry.fabric.test.F3CreativeCompatClientTest",
       "forestry.fabric.test.F3LeafItemClientTest",
       "forestry.fabric.test.F3FermenterClientTest",
       "forestry.fabric.test.F3WorldgenClientTest",
@@ -39,7 +61,8 @@
       "forestry.fabric.test.F1JeiProbe"
     ],
     "main": [
-      "forestry.fabric.test.F2RestartProbe"
+      "forestry.fabric.test.F2RestartProbe",
+      "forestry.fabric.test.R11SqueezerTests"
     ]
   },
   "depends": {

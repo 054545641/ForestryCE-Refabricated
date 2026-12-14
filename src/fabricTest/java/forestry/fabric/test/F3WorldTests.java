@@ -33,8 +33,12 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.CandleBlock;
+import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.entity.HopperBlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.level.material.PushReaction;
 import net.minecraft.world.level.storage.TagValueInput;
 import net.minecraft.world.level.storage.TagValueOutput;
@@ -218,6 +222,42 @@ public final class F3WorldTests {
         require(drops.stream().anyMatch(stack -> stack.is(ItemTags.SAPLINGS)), "A broken grafter lost its guaranteed sapling");
         require(tool.isEmpty(), "Grafter loot did not apply the original extra durability cost");
         test.succeed();
+    }
+
+    @GameTest
+    public void forestrySlabsDropBothHalvesWhenDouble(GameTestHelper test) {
+        int checked = 0;
+        for (var key : BuiltInRegistries.BLOCK.keySet()) {
+            if (!key.getNamespace().equals("forestry") || !key.getPath().endsWith("_slab")) continue;
+            var block = BuiltInRegistries.BLOCK.getValue(key);
+            require(block instanceof SlabBlock, "Expected a slab for " + key);
+            for (var type : SlabType.values()) {
+                var state = block.defaultBlockState().setValue(SlabBlock.TYPE, type);
+                requireSelfDrops(test, state, type == SlabType.DOUBLE ? 2 : 1);
+            }
+            checked++;
+        }
+        require(checked >= 108, "Only checked " + checked + " Forestry slabs");
+        test.succeed();
+    }
+
+    @GameTest
+    public void stackedCandlesDropTheirFullCountEvenWhenLit(GameTestHelper test) {
+        for (String name : List.of("rainbow_candle", "refractory_candle")) {
+            var candle = BuiltInRegistries.BLOCK.getValue(id(name));
+            for (int count = CandleBlock.MIN_CANDLES; count <= CandleBlock.MAX_CANDLES; count++) {
+                var state = candle.defaultBlockState().setValue(CandleBlock.CANDLES, count);
+                requireSelfDrops(test, state, count);
+                requireSelfDrops(test, state.setValue(CandleBlock.LIT, true), count);
+            }
+        }
+        test.succeed();
+    }
+
+    private static void requireSelfDrops(GameTestHelper test, BlockState state, int count) {
+        var drops = Block.getDrops(state, test.getLevel(), test.absolutePos(new BlockPos(2, 2, 2)), null);
+        require(drops.size() == 1 && drops.getFirst().is(state.getBlock().asItem()) && drops.getFirst().getCount() == count,
+            "Expected " + count + " of " + state + " but got " + drops);
     }
 
     @GameTest

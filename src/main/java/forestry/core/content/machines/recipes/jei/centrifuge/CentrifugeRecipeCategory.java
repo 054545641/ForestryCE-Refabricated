@@ -4,6 +4,7 @@ import forestry.api.ForestryConstants;
 import forestry.api.core.IProduct;
 import forestry.api.core.machines.ICentrifugeRecipe;
 import forestry.core.content.machines.blocks.BlockTypeFactoryPlain;
+import forestry.core.content.machines.inventory.InventoryCentrifuge;
 import forestry.core.platform.config.Constants;
 import forestry.core.platform.recipes.jei.ChanceTooltipCallback;
 import forestry.core.platform.recipes.jei.ForestryRecipeCategory;
@@ -51,6 +52,11 @@ public class CentrifugeRecipeCategory extends ForestryRecipeCategory<ICentrifuge
 	@Override
 	public IDrawable getIcon() {
 		return this.icon;
+	}
+
+	@Override
+	public boolean isHandled(ICentrifugeRecipe recipe) {
+		return InventoryCentrifuge.hasValidProducts(recipe);
 	}
 
 	@Override

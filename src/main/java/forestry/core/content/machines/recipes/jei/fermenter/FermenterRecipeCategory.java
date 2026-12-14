@@ -2,9 +2,10 @@ package forestry.core.content.machines.recipes.jei.fermenter;
 
 import forestry.api.ForestryConstants;
 import forestry.api.core.machines.IFermenterRecipe;
-import forestry.api.core.machines.IVariableFermentable;
+import forestry.core.platform.util.RecipeUtils;
 import forestry.core.content.machines.blocks.BlockTypeFactoryPlain;
 import forestry.core.content.machines.features.FactoryBlocks;
+import forestry.core.content.machines.recipes.FermenterRecipe;
 import forestry.core.platform.config.Constants;
 import forestry.core.platform.recipes.jei.ForestryRecipeCategory;
 import forestry.core.platform.recipes.jei.ForestryRecipeType;
@@ -22,11 +23,12 @@ import mezz.jei.api.recipe.types.IRecipeType;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.material.Fluids;
 import forestry.api.core.fluids.FluidVolume;
 
 import forestry.core.platform.util.JeiUtil;
-import java.util.Collection;
 import java.util.List;
+import java.util.stream.Stream;
 import forestry.api.ForestryDataMaps;
 import forestry.core.platform.recipes.jei.JeiDataMaps;
 
@@ -60,36 +62,44 @@ public class FermenterRecipeCategory extends ForestryRecipeCategory<IFermenterRe
 		return this.icon;
 	}
 
+	private record Batch(ItemStack resource, long milliBuckets) {}
+
+	// Keep each output paired with the ingredient that produced it, including genetic saplings.
+	private static Stream<Batch> batches(IFermenterRecipe recipe) {
+		if (recipe.getOutput() == Fluids.EMPTY) return Stream.empty();
+		return recipe.getInputItem().map(JeiUtil::ingredientStacks).orElseGet(() -> List.of(ItemStack.EMPTY)).stream()
+			.map(stack -> new Batch(stack, FermenterRecipe.outputMilliBuckets(recipe.getFermentationValue(),
+				recipe.getModifier(), RecipeUtils.fermentationModifier(stack))))
+			.filter(batch -> batch.milliBuckets() > 0);
+	}
+
+	public static boolean hasOutput(IFermenterRecipe recipe) {
+		return batches(recipe).findAny().isPresent();
+	}
+
 	@Override
 	public void setRecipe(IRecipeLayoutBuilder builder, IFermenterRecipe recipe, IFocusGroup focuses) {
+		var batches = batches(recipe).toList();
+		if (batches.isEmpty()) return;
 		IRecipeSlotBuilder ingredientInputSlot = builder.addSlot(RecipeIngredientRole.INPUT, 51, 5);
-		recipe.getInputItem().ifPresent(input -> ingredientInputSlot.add(VanillaTypes.ITEM_STACK, input));
+		if (recipe.getInputItem().isPresent()) ingredientInputSlot.addItemStacks(batches.stream().map(Batch::resource).toList());
 
 		builder.addSlot(RecipeIngredientRole.INPUT, 41, 39)
 			.addItemStacks(JeiDataMaps.stacks(ForestryDataMaps.FERMENTER_FUELS));
 
-		FluidVolume fluidInput = recipe.getInputFluid().withAmount(forestry.api.core.fluids.FluidUnits.fromMilliBuckets(recipe.getFermentationValue()));
-		builder.addSlot(RecipeIngredientRole.INPUT, 1, 1)
+		long batchAmount = forestry.api.core.fluids.FluidUnits.fromMilliBuckets(recipe.getFermentationValue());
+		var inputSlot = builder.addSlot(RecipeIngredientRole.INPUT, 1, 1)
 			.setFluidRenderer(forestry.api.core.fluids.FluidUnits.fromMilliBuckets(3000), false, 16, 58)
-			.setOverlay(this.tankOverlay, 0, 0)
-			.add(fluidInput.getFluid(), fluidInput.getAmount(), fluidInput.variant().getComponentsPatch());
-
-		final int baseAmount = Math.round(recipe.getFermentationValue() * recipe.getModifier());
-		List<FluidVolume> outputs =
-			recipe.getInputItem().map(JeiUtil::ingredientStacks).orElseGet(() -> List.of(ItemStack.EMPTY)).stream()
-				.map(fermentable -> {
-					int amount = baseAmount;
-					if (fermentable.getItem() instanceof IVariableFermentable variableFermentable) {
-						amount *= variableFermentable.getFermentationModifier(fermentable);
-					}
-					return FluidVolume.milliBuckets(recipe.getOutput(), amount);
-				})
-				.toList();
+			.setOverlay(this.tankOverlay, 0, 0);
+		for (FluidVolume fluid : recipe.getFluidIngredient().candidates()) {
+			inputSlot.add(fluid.getFluid(), batchAmount, fluid.variant().getComponentsPatch());
+		}
 
 		IRecipeSlotBuilder fluidOutputSlot = builder.addSlot(RecipeIngredientRole.OUTPUT, 91, 1)
 			.setFluidRenderer(forestry.api.core.fluids.FluidUnits.fromMilliBuckets(3000), false, 16, 58)
 			.setOverlay(this.tankOverlay, 0, 0);
-		for (FluidVolume output : outputs) {
+		for (Batch batch : batches) {
+			FluidVolume output = FluidVolume.milliBuckets(recipe.getOutput(), batch.milliBuckets());
 			fluidOutputSlot.add(output.getFluid(), output.getAmount(), output.variant().getComponentsPatch());
 		}
 

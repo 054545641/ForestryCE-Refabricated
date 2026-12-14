@@ -79,18 +79,33 @@ public class FactoryJeiPlugin implements IModPlugin {
 	public void registerRecipes(IRecipeRegistration registry) {
 		RecipeMap manager = ClientsideCode.getRecipeMap();
 
-		registry.addRecipes(ForestryRecipeType.CARPENTER, RecipeUtils.getRecipes(manager, FactoryRecipeTypes.CARPENTER).toList());
+		registry.addRecipes(ForestryRecipeType.CARPENTER, RecipeUtils.getRecipes(manager, FactoryRecipeTypes.CARPENTER)
+			.filter(recipe -> recipe.getFluidIngredient().isEmpty() || !recipe.getFluidIngredient().candidates().isEmpty())
+			.toList());
 		registry.addRecipes(ForestryRecipeType.CENTRIFUGE, RecipeUtils.getRecipes(manager, FactoryRecipeTypes.CENTRIFUGE).toList());
-		registry.addRecipes(ForestryRecipeType.FABRICATOR, RecipeUtils.getRecipes(manager, FactoryRecipeTypes.FABRICATOR).toList());
-		registry.addRecipes(ForestryRecipeType.FERMENTER, RecipeUtils.getRecipes(manager, FactoryRecipeTypes.FERMENTER).toList());
+		registry.addRecipes(ForestryRecipeType.FABRICATOR, RecipeUtils.getRecipes(manager, FactoryRecipeTypes.FABRICATOR)
+			.filter(recipe -> !recipe.getFluidIngredient().candidates().isEmpty())
+			.toList());
+		registry.addRecipes(ForestryRecipeType.FERMENTER, RecipeUtils.getRecipes(manager, FactoryRecipeTypes.FERMENTER)
+			.filter(recipe -> !recipe.getFluidIngredient().candidates().isEmpty())
+			.filter(FermenterRecipeCategory::hasOutput)
+			.toList());
 		registry.addRecipes(ForestryRecipeType.MOISTENER, RecipeUtils.getRecipes(manager, FactoryRecipeTypes.MOISTENER).toList());
 		registry.addRecipes(ForestryRecipeType.RAINMAKER, JeiDataMaps.entries(ForestryDataMaps.RAINMAKER_FUELS).stream()
 			.map(entry -> new RainmakerJeiRecipe(entry.getFirst(), entry.getSecond()))
 			.sorted(Comparator.comparingInt(recipe -> recipe.fuel().duration()))
 			.toList());
-		registry.addRecipes(ForestryRecipeType.SMELTER, RecipeUtils.getRecipes(manager, FactoryRecipeTypes.SMELTER).toList());
-		registry.addRecipes(ForestryRecipeType.SQUEEZER, RecipeUtils.getRecipes(manager, FactoryRecipeTypes.SQUEEZER).toList());
-		registry.addRecipes(ForestryRecipeType.STILL, RecipeUtils.getRecipes(manager, FactoryRecipeTypes.STILL).toList());
+		registry.addRecipes(ForestryRecipeType.SMELTER, RecipeUtils.getRecipes(manager, FactoryRecipeTypes.SMELTER)
+			.filter(recipe -> !recipe.getOutput().isEmpty())
+			.toList());
+		registry.addRecipes(ForestryRecipeType.SQUEEZER, RecipeUtils.getRecipes(manager, FactoryRecipeTypes.SQUEEZER)
+			.filter(recipe -> !recipe.getFluidOutput().createFluidVolume().isEmpty())
+			.toList());
+		registry.addRecipes(ForestryRecipeType.STILL, RecipeUtils.getRecipes(manager, FactoryRecipeTypes.STILL)
+			.filter(recipe -> !recipe.getFluidIngredient().candidates().isEmpty())
+			.filter(recipe -> recipe.getCyclesPerUnit() > 0 && recipe.getFluidIngredient().amount() <= Long.MAX_VALUE / recipe.getCyclesPerUnit()
+				&& recipe.getOutput().amount() <= Long.MAX_VALUE / recipe.getCyclesPerUnit())
+			.toList());
 
 		JeiUtil.addDescription(registry, FactoryBlocks.PLAIN.get(BlockTypeFactoryPlain.BOTTLER).block());
 	}

@@ -1,6 +1,7 @@
 package forestry.api.core.fluids;
 
 import com.mojang.serialization.Codec;
+import forestry.api.core.RecipeCodecs;
 import com.mojang.serialization.DataResult;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.fabricmc.fabric.api.transfer.v1.fluid.FluidVariant;
@@ -36,11 +37,11 @@ public record FluidVolume(FluidVariant variant, long amount) {
 
     private record Encoded(int schema, String unit, Fluid fluid, long amount, DataComponentPatch components) {}
     private static final Codec<Encoded> ENCODED = RecordCodecBuilder.create(instance -> instance.group(
-        Codec.INT.optionalFieldOf("schema", 1).forGetter(Encoded::schema),
-        Codec.STRING.optionalFieldOf("unit", "mB").forGetter(Encoded::unit),
-        BuiltInRegistries.FLUID.byNameCodec().optionalFieldOf("id", Fluids.EMPTY).forGetter(Encoded::fluid),
-        Codec.LONG.optionalFieldOf("amount", 0L).forGetter(Encoded::amount),
-        DataComponentPatch.CODEC.optionalFieldOf("components", DataComponentPatch.EMPTY).forGetter(Encoded::components)
+        RecipeCodecs.optional("schema", FluidUnits.POSITIVE_INT, 1).forGetter(Encoded::schema),
+        RecipeCodecs.optional("unit", Codec.STRING, "mB").forGetter(Encoded::unit),
+        RecipeCodecs.optional("id", BuiltInRegistries.FLUID.byNameCodec(), Fluids.EMPTY).forGetter(Encoded::fluid),
+        RecipeCodecs.optional("amount", FluidUnits.AMOUNT, 0L).forGetter(Encoded::amount),
+        RecipeCodecs.optional("components", DataComponentPatch.CODEC, DataComponentPatch.EMPTY).forGetter(Encoded::components)
     ).apply(instance, Encoded::new));
 
     /** Reads the old id/amount/components form as mB; writes an explicitly versioned droplet form. */

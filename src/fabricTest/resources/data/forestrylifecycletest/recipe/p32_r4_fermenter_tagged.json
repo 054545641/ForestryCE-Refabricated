@@ -1,0 +1,13 @@
+{
+  "type": "forestry:fermenter",
+  "ingredient": "minecraft:lapis_lazuli",
+  "fermentation_value": 250,
+  "result_amount_multiplier": 2,
+  "result_fluid": "forestry:biomass",
+  "fluid_ingredient": {
+    "amount": 250,
+    "ingredient": {
+      "tag": "forestrylifecycletest:p32_inputs"
+    }
+  }
+}

@@ -9,6 +9,12 @@ import forestry.api.ForestryConstants;
 import forestry.core.platform.models.ForestryItemTintSource;
 
 public final class ForestryFabricClient implements ClientModInitializer {
+    private static volatile long geneticDataRevision;
+
+    public static long geneticDataRevision() {
+        return geneticDataRevision;
+    }
+
     @Override public void onInitializeClient() {
         ForestryClientInitialization.initialize();
         forestry.arboriculture.client.SignEditorTexture.register(java.util.Arrays.stream(forestry.arboriculture.wood.ForestryWoodType.VALUES).map(type -> type.getSerializedName()).toList());
@@ -30,7 +36,10 @@ public final class ForestryFabricClient implements ClientModInitializer {
         net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry.register(forestry.arboriculture.features.ArboricultureEntities.CHEST_BOAT.entityType(), context -> new forestry.arboriculture.client.ForestryBoatRenderer(context, true));
         ForestryClientNetworking.initialize();
         forestry.core.platform.data.GeneticDataLoader.afterApply(() -> {
-            if (!forestry.core.platform.data.LogicalData.isServer()) net.minecraft.world.item.CreativeModeTabs.CACHED_PARAMETERS = null;
+            if (!forestry.core.platform.data.LogicalData.isServer()) {
+                geneticDataRevision++;
+                net.minecraft.world.item.CreativeModeTabs.CACHED_PARAMETERS = null;
+            }
         });
         forestry.arboriculture.client.TreeBlockModel.initialize();
         forestry.arboriculture.client.FabricLeafModels.initialize();
