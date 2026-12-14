@@ -11,7 +11,6 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
-import net.minecraft.client.renderer.item.ItemStackRenderState;
 import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite;
 import net.minecraft.client.renderer.texture.SpriteContents;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
@@ -20,15 +19,12 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTabs;
-import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import org.joml.Vector3f;
 
-import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -77,8 +73,7 @@ public final class F3LeafItemClientTest implements FabricClientGameTest {
             if (!(item instanceof BlockItem blockItem)
                 || !(blockItem.getBlock() instanceof AbstractLeavesBlock || blockItem.getBlock() instanceof DecorativeLeavesBlock)) continue;
             var itemId = BuiltInRegistries.ITEM.getKey(item);
-            var state = new CapturedState();
-            client.getItemModelResolver().updateForTopItem(state, new ItemStack(item), ItemDisplayContext.GUI, client.level, client.player, 0);
+            var state = GuiItemRenderState.capture(client, new ItemStack(item));
             require(!state.isEmpty(), "Empty leaf item render state: " + itemId);
             var visibleFoliageFaces = EnumSet.noneOf(Direction.class);
             int quadCount = 0;
@@ -197,16 +192,5 @@ public final class F3LeafItemClientTest implements FabricClientGameTest {
             }
             return Set.copyOf(visible);
         });
-    }
-
-    private static final class CapturedState extends ItemStackRenderState {
-        private final List<LayerRenderState> captured = new ArrayList<>();
-
-        @Override
-        public LayerRenderState newLayer() {
-            var layer = super.newLayer();
-            this.captured.add(layer);
-            return layer;
-        }
     }
 }

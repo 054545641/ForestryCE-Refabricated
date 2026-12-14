@@ -3,17 +3,22 @@ package forestry.fabric.test;
 import forestry.Forestry;
 import forestry.api.arboriculture.genetics.TreeLifeStage;
 import forestry.api.core.genetics.capability.IIndividualHandlerItem;
+import forestry.api.lepidopterology.ForestryButterflySpecies;
+import forestry.api.lepidopterology.genetics.ButterflyLifeStage;
 import forestry.core.platform.util.SpeciesUtil;
 import net.fabricmc.fabric.api.client.creativetab.v1.FabricCreativeModeInventoryScreen;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.CreativeModeTabs;
+import net.minecraft.world.phys.AABB;
 
 import java.util.HashSet;
 import java.util.Set;
@@ -83,7 +88,7 @@ public final class F1ClientTest implements FabricClientGameTest {
         Forestry.LOGGER.info("FORESTRY_F2_CLIENT_TEST_PASSED");
     }
 
-    public static void verifyCreativeSpecies(net.minecraft.client.Minecraft client) {
+    public static void verifyCreativeSpecies(Minecraft client) {
         net.minecraft.world.item.CreativeModeTabs.tryRebuildTabContents(client.level.enabledFeatures(), true, client.level.registryAccess());
         for (String tabName : new String[]{"apiculture", "arboriculture", "lepidopterology"}) {
             var type = switch (tabName) {
@@ -95,8 +100,38 @@ public final class F1ClientTest implements FabricClientGameTest {
             var tab = net.minecraft.core.registries.BuiltInRegistries.CREATIVE_MODE_TAB.getValue(F1RegistrationTests.id(tabName));
             F3WorldTests.verifyGeneticVariants(tab.getDisplayItems(), type, "client " + tabName);
             F3WorldTests.verifyGeneticVariants(net.minecraft.world.item.CreativeModeTabs.searchTab().getDisplayItems(), type, "creative search");
+            if (tabName.equals("lepidopterology")) verifyButterflyIcons(client, tab);
             Forestry.LOGGER.info("FORESTRY_GENETIC_CREATIVE_VERIFIED type={} species={} stages={}", type.id(), type.getSpeciesCount(), type.getLifeStages().size());
         }
+    }
+
+    private static void verifyButterflyIcons(Minecraft client, CreativeModeTab tab) {
+        var random = RandomSource.create(0);
+        AABB reference = null;
+        int checked = 0;
+        for (var stack : tab.getDisplayItems()) {
+            if (!stack.is(ButterflyLifeStage.BUTTERFLY.getItemForm())) continue;
+            var species = IIndividualHandlerItem.getIndividual(stack).getSpecies().id();
+            if (!ForestryButterflySpecies.ALL.contains(species)) continue;
+            var expected = species.withPrefix("item/butterfly/");
+            var state = GuiItemRenderState.capture(client, stack);
+            F1RegistrationTests.require(state.captured.size() == 1, "Unexpected butterfly layers: " + species);
+            var quads = state.captured.getFirst().prepareQuadList();
+            F1RegistrationTests.require(!quads.isEmpty() && quads.stream().allMatch(q -> q.materialInfo().sprite().contents().name().equals(expected)),
+                "Incorrect butterfly wing texture: " + species);
+            F1RegistrationTests.require(state.pickParticleMaterial(random).sprite().contents().name().equals(expected),
+                "Incorrect butterfly particle texture: " + species);
+            var bounds = state.getModelBoundingBox();
+            if (reference == null) {
+                // The 1.21.1 GUI uses the base model's 12.5-unit wings at 65% scale
+                F1RegistrationTests.require(Math.abs(bounds.getYsize() - 12.5 / 16 * 0.65) < 0.001, "Unexpected butterfly icon size: " + bounds);
+                reference = bounds;
+            }
+            F1RegistrationTests.require(bounds.equals(reference), "Butterfly GUI size varies by species: " + species + " " + bounds);
+            checked++;
+        }
+        F1RegistrationTests.require(checked == ForestryButterflySpecies.ALL.size(), "Incomplete butterfly icon coverage: " + checked);
+        Forestry.LOGGER.info("FORESTRY_BUTTERFLY_ICONS_VERIFIED count={} bounds={}", checked, reference);
     }
 
     private static void selectTab(FabricCreativeModeInventoryScreen screen, CreativeModeTab tab) {
