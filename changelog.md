@@ -1,9 +1,41 @@
+## Forestry 3.0.0-alpha10
+- Fix double slabs and stacked Rainbow and Refractory Candles dropping only one item
+- Fix the Smelter's outline and collision box when rotated
+- Add `preferred_result_namespaces` to control which mod's ingots the Smelter produces
+- Fix Smelter outputs losing item components or differing from the preview and JEI
+- Fix machines wasting energy or ingredients when recipes have overlapping inputs or missing outputs
+- Fix Fermenters starting with too little fluid and losing part of their output to rounding
+- Preserve work in progress and Alveary Hygroregulator effects across data pack reloads and world upgrades
+- Use file paths as IDs for machine and mutation recipes while keeping older data packs compatible
+- Report conflicting recipe fields and reject invalid ingredient counts and fluid amounts
+- Support fluid tags and fluid components in machine recipes
+- Support shapeless Thermionic Fabricator recipes
+- Fix Carpenter and Thermionic Fabricator recipes losing patterns or item components in multiplayer
+- Fix offspring inheriting incorrect traits or allele dominance from mutations
+- Keep existing bees working when a data pack providing their flowers or effects is removed
+- Reject invalid mutations and oversized updates on reload without losing previously loaded data
+- Refresh mutation, product and specialty pages in JEI when species change
+- Fix JEI showing incorrect Fermenter yields and unusable Centrifuge and Squeezer recipes
+- Fix missing creative tab names and stale genetic variants after data pack reloads
+- Fix Gradle dependency verification for Minecraft 26.2 and Mojang's FreeType libraries
+- Update the recipe sync protocol to v3 (clients and servers must update together)
+
 ## Forestry 3.0.0-alpha9
 - Remove Pulsating Dust (#113)
 - Remove Honey Pot (#189)
 - Remove Copper/Tin -> Bronze crafting recipe (must use Smelter now)
 - Fix wood recipes being incorrect (#439)
 - Fix open fence gates being destroyed by water (#451)
+
+### Fabric 26.2
+- Port farm, hive and fire fixes from Forestry CE 2.11.2
+  - Preserve waterlogged blocks when irrigated farms maintain their soil.
+  - Check the actual target position when farms validate soil, platforms, and irrigation.
+  - Grow and replant mushrooms in mushroom farms.
+  - Plant both stem farmland and fruit-supporting dirt in automatic gourd farms.
+  - Restore swarm hive ground tags and use the current surface height when placing swarm hives.
+  - Correct Cork, Plywood, and Plywood Sheet fire spread and burning behavior.
+- Fix explosive fluids ignoring ignition sources on positive coordinate sides.
 
 ## Forestry 3.0.0-alpha8
 - Fix Apiary not connecting to pipes, thanks to oneironautpebble
