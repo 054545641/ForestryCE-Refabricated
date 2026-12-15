@@ -97,7 +97,8 @@ final class ForestryResourceGenerator {
                     File animation = lookup(path + '.mcmeta')
                     if (animation != null) new File(target, path + '.mcmeta').bytes = animation.bytes
                 }
-                if (path.endsWith('.json') && path.startsWith('assets/')) {
+                // A Patchouli category's "parent" is another category, not a model reference.
+                if (path.endsWith('.json') && path.startsWith('assets/') && !path.startsWith('assets/forestry/patchouli_books/')) {
                     def json = parser.parse(input)
                     if (path.startsWith('assets/forestry/blockstates/') && json.variants instanceof Map &&
                             json.variants.values().any { it instanceof Map && compositeChildren(it.model) != null }) {
@@ -245,6 +246,7 @@ final class ForestryResourceGenerator {
                 }
             }
             roots[owner].each { root -> fileTree(root).matching {
+                include 'data/forestry/patchouli_books/**', 'assets/forestry/patchouli_books/**'
                 include 'assets/forestry/textures/gui/**', 'assets/forestry/textures/forestry/atlas/gui/**', 'assets/forestry/textures/entity/boat/**', 'assets/forestry/textures/entity/chest_boat/**', 'assets/forestry/textures/entity/villager/**', 'assets/forestry/textures/entity/zombie_villager/**', 'assets/forestry/textures/block/leaves/**'
             }.files.each { input -> copyResource(root.toPath().relativize(input.toPath()).toString().replace('\\', '/')) } }
             if (owner == 'mail') {

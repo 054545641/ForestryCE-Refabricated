@@ -10,8 +10,7 @@
       "text": "for.gui.book.patchouli.entry.beekeeping.alveary1"
     },
     {
-      "type": "patchouli:image",
-      "images": [ "forestry:textures/gui/almanac/scraps/alveary_2.png" ],
+      "type": "patchouli:text",
       "text": "for.gui.book.patchouli.entry.beekeeping.alveary2"
     },
     {

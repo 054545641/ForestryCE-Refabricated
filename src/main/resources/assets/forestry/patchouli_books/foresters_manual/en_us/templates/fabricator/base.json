@@ -8,7 +8,8 @@
       "y": -10
     },
     {
-      "type": "patchouli:image",
+      "type": "patchouli:custom",
+      "class": "forestry.core.platform.compat.patchouli.component.ManualImageComponent",
       "image": "forestry:textures/gui/almanac/crafting.png",
       "width": 108,
       "height": 60,
@@ -101,7 +102,8 @@
       "y": 33
     },
     {
-      "type": "patchouli:image",
+      "type": "patchouli:custom",
+      "class": "forestry.core.platform.compat.patchouli.component.ManualImageComponent",
       "image": "forestry:textures/gui/almanac/crafting.png",
       "width": 18,
       "height": 18,

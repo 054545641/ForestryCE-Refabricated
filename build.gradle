@@ -84,6 +84,8 @@ dependencies {
     compileOnly "mezz.jei:jei-${minecraftVersion}-common-api:${jeiVersion}"
     compileOnly("mezz.jei:jei-${minecraftVersion}-fabric-api:${jeiVersion}") { transitive = false }
     compileOnly("maven.modrinth:jade:${jadeVersion}") { transitive = false }
+    // Patchouli 94 has the same API on 26.1 and 26.2. Only load a matching 26.2 mod from mods/ at runtime.
+    compileOnly("maven.modrinth:patchouli:${patchouliApiVersion}") { transitive = false }
     if (providers.gradleProperty('withJade').get().toBoolean()) runtimeOnly "maven.modrinth:jade:${jadeVersion}"
     if (providers.gradleProperty('withJei').get().toBoolean()) {
         runtimeOnly "mezz.jei:jei-${minecraftVersion}-fabric:${jeiVersion}"

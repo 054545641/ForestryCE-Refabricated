@@ -7,14 +7,13 @@
       "y": -5
     },
     {
-      "type": "patchouli:image",
-      "image": "forestry:textures/gui/almanac/guis/multi_farm_1024.png",
-      "width": 512,
-      "height": 256,
-      "texture_width": 648,
-      "texture_height": 648,
-      "scale": 0.25,
-      "x": 5,
+      "type": "patchouli:custom",
+      "class": "forestry.core.platform.compat.patchouli.component.ManualImageComponent",
+      "image": "forestry:textures/gui/almanac/guis/multi_farm.png",
+      "full": true,
+      "width": 104,
+      "height": 65,
+      "x": 3,
       "y": 8
     },
     {

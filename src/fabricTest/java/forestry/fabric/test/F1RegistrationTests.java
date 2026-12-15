@@ -120,14 +120,13 @@ public final class F1RegistrationTests {
 
     @GameTest
     public void manualAndRegistrationBoundaries(GameTestHelper test) throws Exception {
-        require(!ManualAccess.get().isAvailable(), "Unexpected Patchouli adapter in F1");
+        require(ManualAccess.get().isAvailable() == FabricLoader.getInstance().isModLoaded("patchouli"),
+            "Manual access does not match Patchouli availability");
         require(BuiltInRegistries.ITEM.getValue(id("foresters_manual")) instanceof forestry.core.content.tools.ForestersManualItem, "Manual was replaced with a plain item");
         try { RegistrationBatch.create(Registries.ITEM, "forestry"); throw new AssertionError("Late registration was allowed"); }
         catch (IllegalStateException expected) { }
-        for (String type : List.of("net.neoforged.fml.ModList", "forestry.core.platform.compat.patchouli.PatchouliManualAccess")) {
-            try { Class.forName(type, false, getClass().getClassLoader()); throw new AssertionError("Forbidden runtime class: " + type); }
-            catch (ClassNotFoundException expected) { }
-        }
+        try { Class.forName("net.neoforged.fml.ModList", false, getClass().getClassLoader()); throw new AssertionError("NeoForge present at runtime"); }
+        catch (ClassNotFoundException expected) { }
         test.succeed();
     }
 }

@@ -28,7 +28,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup-fabric.ps1
 客户端首次启动可能显示无障碍引导。创建新的创造模式测试世界，在创造栏或 JEI 搜索 `@forestry`。
 JEI 悬停物品按 `R` 查看配方、`U` 查看用途；Jade 看向近处方块显示名称和来源。
 可用例子：`/give @s forestry:apatite`、`/setblock ~ ~ ~3 forestry:apatite_ore`，9 个磷灰石合成压块。
-手册物品保留原降级提示；当前无 Patchouli 手册界面。
+测试林业员手册时，将 `patchouli-26.2-94-fabric.jar` 放入 `run/fabric-26.2/client-7/mods/`，重启客户端。
+进入世界后用 `/give @s forestry:foresters_manual` 取得手册并右键打开，已有手册也可直接使用。
+其他模块组合请将路径中的 `7` 换成对应的模块值。多人游戏需要在客户端和服务端都安装 Patchouli。
+未安装时，手册会显示安装提示。构建只使用 Patchouli 94 的公开 API 编译，不会把它打包进 Forestry。
 
 普通独立服务器首次使用需要使用者阅读并接受 [Minecraft EULA](https://aka.ms/MinecraftEULA)。
 构建和安装脚本不自动接受。此次开发者已明确同意，仅本机 `server-0`、`server-7` 已写入接受声明。

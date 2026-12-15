@@ -70,11 +70,18 @@ tasks.register('checkFabricF3') {
                 }
                 if (owner != 'main' && metadata.depends.forestry != project.version.toString()) throw new GradleException("Extension must depend on exact core version: ${modId}")
                 if (metadata.depends.keySet().any { it in ['jade', 'jei', 'patchouli', 'kubejs', 'rhino', 'curios', 'techreborn', 'reborncore'] }) throw new GradleException("Optional mod became required: ${modId}")
+                // Each extension supplies its own pages. A core-only installation must not reference absent items.
+                def resourceRoot = file("src/${owner}/resources")
+                fileTree(resourceRoot).matching { include 'data/forestry/patchouli_books/**', 'assets/forestry/patchouli_books/**' }.files.each { source ->
+                    def path = resourceRoot.toPath().relativize(source.toPath()).toString().replace('\\', '/')
+                    if (zip.getEntry(path) == null) throw new GradleException("Missing manual resource in ${modId}: ${path}")
+                }
                 zip.entries().each { entry ->
                     entryNames.add(entry.name)
                     def normalizedName = entry.name.toLowerCase(java.util.Locale.ROOT)
-                    if (['mezz/jei/', 'snownee/jade/', 'assets/jei/', 'assets/jade/', 'data/jei/', 'data/jade/'].any { normalizedName.startsWith(it) }) {
-                        throw new GradleException("Third-party JEI/Jade content in ${modId}: ${entry.name}")
+                    if (['mezz/jei/', 'snownee/jade/', 'vazkii/patchouli/', 'assets/jei/', 'assets/jade/', 'assets/patchouli/',
+                         'data/jei/', 'data/jade/', 'data/patchouli/'].any { normalizedName.startsWith(it) }) {
+                        throw new GradleException("Third-party JEI/Jade/Patchouli content in ${modId}: ${entry.name}")
                     }
                     if ((['.jar', '.zip', '.jar.disabled'].any { normalizedName.endsWith(it) } && !(owner == 'main' && entry.name == energyJarPath)) || entry.name.endsWith('neoforge.mods.toml') || entry.name.endsWith('accesstransformer.cfg') ||
                         entry.name.startsWith('forestry/fabric/test/') || entry.name.contains('/environment/') || entry.name.contains('/datagen/')) {
@@ -85,7 +92,7 @@ tasks.register('checkFabricF3') {
                         if (owner != 'main' && !entry.name.startsWith(packageOwner[owner])) throw new GradleException("Foreign class in ${modId}: ${entry.name}")
                         def text = new String(zip.getInputStream(entry).bytes, java.nio.charset.StandardCharsets.ISO_8859_1)
                         if (['net/neoforged/', 'net/minecraftforge/', 'thedarkcolour/modkit/', 'groovy/', 'org/codehaus/groovy/',
-                             'vazkii/patchouli/', 'dev/latvian/mods/', 'top/theillusivec4/curios/'].any { text.contains(it) }) {
+                             'dev/latvian/mods/', 'top/theillusivec4/curios/'].any { text.contains(it) }) {
                             throw new GradleException("Forbidden bytecode dependency in ${entry.name}")
                         }
                         def topLevel = entry.name.tokenize('$').first().replace('.class', '')
@@ -98,6 +105,9 @@ tasks.register('checkFabricF3') {
                         }
                         if (text.contains('snownee/jade/') && !(entry.name.startsWith('forestry/core/platform/compat/jade/') || entry.name.startsWith('forestry/core/platform/client/compat/'))) {
                             throw new GradleException("Jade leaked out of optional adapters: ${entry.name}")
+                        }
+                        if (text.contains('vazkii/patchouli/') && !entry.name.startsWith('forestry/core/platform/compat/patchouli/')) {
+                            throw new GradleException("Patchouli leaked out of optional adapters: ${entry.name}")
                         }
                     } else if (entry.name.endsWith('.json') && new String(zip.getInputStream(entry).bytes, 'UTF-8').contains('neoforge:')) {
                         throw new GradleException("NeoForge resource format in ${entry.name}")

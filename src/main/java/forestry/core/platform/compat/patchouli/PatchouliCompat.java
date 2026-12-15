@@ -6,7 +6,7 @@ public final class PatchouliCompat {
 	private PatchouliCompat() {
 	}
 
-	// call only when ModList reports patchouli: loading PatchouliManualAccess resolves vazkii classes
+	// Only load the adapter after Fabric Loader has detected Patchouli.
 	public static void init() {
 		ManualAccess.install(new PatchouliManualAccess());
 	}

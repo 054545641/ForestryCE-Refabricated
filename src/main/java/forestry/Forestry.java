@@ -1,5 +1,7 @@
 package forestry;
 
+import forestry.core.platform.compat.patchouli.PatchouliCompat;
+import forestry.core.platform.util.ModUtil;
 import forestry.modules.ForestryModuleManager;
 import net.fabricmc.api.ModInitializer;
 import org.apache.logging.log4j.LogManager;
@@ -17,6 +19,7 @@ public final class Forestry implements ModInitializer {
             registries.lookup(net.minecraft.core.registries.Registries.BIOME).ifPresent(biomes ->
                 ((forestry.core.engine.climate.ForestryClimateManager) forestry.api.IForestryApi.INSTANCE.getClimateManager()).onBiomesReloaded(biomes, clientSide)));
         ForestryModuleManager.INSTANCE.init();
+        if (ModUtil.isModLoaded("patchouli")) PatchouliCompat.init();
         forestry.core.platform.commands.ForestryFabricCommands.initialize();
         forestry.core.platform.fluids.ForestryFluidAttributes.initialize();
         forestry.core.platform.fluids.MilkFluid.initializeTransfer();

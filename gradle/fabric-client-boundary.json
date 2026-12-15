@@ -96,6 +96,8 @@
   "forestry/core/platform/client/render/RenderEngine",
   "forestry/core/platform/client/render/RenderMill",
   "forestry/core/platform/client/render/RenderNaturalistChest",
+  "forestry/core/platform/compat/patchouli/component/FluidComponent",
+  "forestry/core/platform/compat/patchouli/component/ManualImageComponent",
   "forestry/core/platform/gui/buttons/GuiBetterButton",
   "forestry/core/platform/gui/CycleTimer",
   "forestry/core/platform/gui/Drawable",

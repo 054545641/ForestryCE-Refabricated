@@ -1,23 +1,18 @@
 package forestry.core.platform.compat.patchouli.component;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.function.UnaryOperator;
 
+import net.fabricmc.fabric.api.transfer.v1.fluid.FluidVariant;
+import net.fabricmc.fabric.api.transfer.v1.fluid.FluidVariantAttributes;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
-import net.minecraft.world.inventory.InventoryMenu;
-
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.PoseStack;
-
-import net.neoforged.neoforge.client.extensions.common.IClientFluidTypeExtensions;
-import net.neoforged.neoforge.fluids.FluidStack;
+import net.minecraft.util.ARGB;
 
 import vazkii.patchouli.api.IComponentRenderContext;
 import vazkii.patchouli.api.ICustomComponent;
@@ -31,8 +26,9 @@ public class FluidComponent implements ICustomComponent {
 	public IVariable width;
 	public IVariable height;
 
-	private transient int x, y, w, h, level, maxLevel;
-	private transient FluidStack fluidStack;
+	private transient int x, y, w, h;
+	private transient long amountMb, capacityMb;
+	private transient FluidVariant variant = FluidVariant.blank();
 
 	@Override
 	public void build(int componentX, int componentY, int pageNum) {
@@ -41,55 +37,37 @@ public class FluidComponent implements ICustomComponent {
 	}
 
 	@Override
-	public void render(GuiGraphicsExtractor graphics, IComponentRenderContext context, float pticks, int mouseX, int mouseY) {
-		PoseStack stack = graphics.pose();
-		stack.pushPose();
-		IClientFluidTypeExtensions fluidAttributes = IClientFluidTypeExtensions.of(this.fluidStack.getFluid());
-		Identifier fluidStill = fluidAttributes.getStillTexture(this.fluidStack);
-		if (fluidStill != null) {
-			TextureAtlasSprite sprite = Minecraft.getInstance().getTextureAtlas(InventoryMenu.BLOCK_ATLAS).apply(fluidStill);
-			Identifier spriteLocation = sprite.contents().name();
-			Identifier fluidTexture = Identifier.fromNamespaceAndPath(spriteLocation.getNamespace(), "textures/" + spriteLocation.getPath() + ".png");
-			setGLColorFromInt(fluidAttributes.getTintColor(this.fluidStack));
+	public void extractRenderState(GuiGraphicsExtractor graphics, IComponentRenderContext context, float pticks, int mouseX, int mouseY) {
+		if (this.variant.isBlank() || this.amountMb <= 0 || this.capacityMb <= 0 || this.w <= 0 || this.h <= 0) return;
 
-			// MatrixStack transform, int x, int y, float u, float v, int width, int height, int ?, int ?
-			graphics.blit(fluidTexture, this.x, (int) (this.y + this.h - Math.floor(this.h * ((float) this.level / this.maxLevel))), sprite.getU0(), sprite.getV0(), this.w, this.h * this.level / this.maxLevel, 8, 8);
-
-			if (context.isAreaHovered(mouseX, mouseY, this.x, this.y, this.w, this.h)) {
-				List<Component> toolTips = new ArrayList<>();
-				toolTips.add(this.fluidStack.getHoverName());
-				toolTips.add(Component.translatable("for.gui.tooltip.liquid.amount", this.level, this.maxLevel));
-
-				context.setHoverTooltipComponents(toolTips);
+		var state = this.variant.getFluid().defaultFluidState();
+		var model = Minecraft.getInstance().getModelManager().getFluidStateModelSet().get(state);
+		var sprite = model.stillMaterial().sprite();
+		int color = model.tintSource() == null ? -1 : ARGB.opaque(model.tintSource().color(state.createLegacyBlock()));
+		int filled = (int) Math.clamp((double) this.amountMb * this.h / this.capacityMb, 1, this.h);
+		int bottom = this.y + this.h;
+		graphics.enableScissor(this.x, bottom - filled, this.x + this.w, bottom);
+		for (int dx = 0; dx < this.w; dx += 16) {
+			for (int dy = 0; dy < filled; dy += 16) {
+				graphics.blitSprite(RenderPipelines.GUI_TEXTURED, sprite, this.x + dx, bottom - dy - 16, 16, 16, color);
 			}
 		}
+		graphics.disableScissor();
 
-		stack.popPose();
+		if (context.isAreaHovered(mouseX, mouseY, this.x, this.y, this.w, this.h)) {
+			context.setHoverTooltipComponents(List.of(FluidVariantAttributes.getName(this.variant),
+				Component.translatable("for.gui.tooltip.liquid.amount", this.amountMb, this.capacityMb)));
+		}
 	}
 
 	@Override
 	public void onVariablesAvailable(UnaryOperator<IVariable> lookup, HolderLookup.Provider registries) {
-		int mb = lookup.apply(this.amount).asNumber().intValue();
-
-		try {
-			// the fluid is absent when the processor found no recipe to show
-			Identifier id = Identifier.parse(lookup.apply(this.fluid).asString());
-			this.fluidStack = new FluidStack(BuiltInRegistries.FLUID.get(id), mb);
-		} catch (Exception e) {
-			this.fluidStack = FluidStack.EMPTY;
-		}
-
+		// A data pack may remove the recipe referenced by this page.
+		Identifier id = Identifier.tryParse(lookup.apply(this.fluid).asString());
+		this.variant = id == null ? FluidVariant.blank() : FluidVariant.of(BuiltInRegistries.FLUID.getValue(id));
 		this.w = lookup.apply(this.width).asNumber().intValue();
 		this.h = lookup.apply(this.height).asNumber().intValue();
-		this.level = lookup.apply(this.amount).asNumber().intValue();
-		this.maxLevel = lookup.apply(this.max).asNumber().intValue();
-	}
-
-	private static void setGLColorFromInt(int color) {
-		float red = (color >> 16 & 0xFF) / 255.0F;
-		float green = (color >> 8 & 0xFF) / 255.0F;
-		float blue = (color & 0xFF) / 255.0F;
-
-		RenderSystem.setShaderColor(red, green, blue, 1.0F);
+		this.amountMb = lookup.apply(this.amount).asNumber().longValue();
+		this.capacityMb = lookup.apply(this.max).asNumber().longValue();
 	}
 }

@@ -20,8 +20,9 @@ Upstream Forestry CE community:
 
 ### In-Game Manual on Fabric 26.2
 
-Patchouli does not yet have a Fabric release for Minecraft 26.2, so the **Forester's Manual** is temporarily unavailable
-in the current Fabric 26.2 version. This limitation does not affect the trade catalogue or other features that do not depend on Patchouli.
+To read the **Forester's Manual**, install Patchouli for Fabric 26.2 (tested with `26.2-94-fabric`).
+For multiplayer, install it on both the client and server. Without Patchouli, the manual displays an installation hint.
+The trade catalogue works independently.
 
 ### Energy Interoperability
 
@@ -82,7 +83,7 @@ in `build/fabric-26.2/distribution`. JEI and Jade are obtained separately from t
 their binaries and development caches are not part of this distribution.
 See the [dependency distribution audit and policy](docs/dependency-distribution.zh-CN.md).
 
-The version remains alpha: Patchouli/KubeJS/Rhino integration is temporarily closed, extra accessory slots are not ported,
+The version remains alpha: KubeJS/Rhino integration is temporarily closed, extra accessory slots are not ported,
 and cross-version/cross-loader world upgrades are not certified.
 
 The [NeoForge development guide](docs/local-development.zh-CN.md) applies only to the `26.2-neoforge` branch.
