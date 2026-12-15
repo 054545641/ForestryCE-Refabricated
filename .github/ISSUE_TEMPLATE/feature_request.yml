@@ -1,22 +1,29 @@
 name: Feature request
-description: A new feature, balance change, tag, or API request
+description: Suggest a change to Forestry CE - Refabricated for Minecraft 26.2 on Fabric.
 labels: ["enhancement"]
 body:
-  - type: dropdown
-    id: version
+  - type: markdown
     attributes:
-      label: Target version
-      description: New features only added to 1.21.1. 1.20.1 is bugfix-only.
+      value: |
+        Feature requests target **Minecraft 26.2 on Fabric** (`26.2-fabric`).
+        Please search existing requests before opening a new one.
+  - type: dropdown
+    id: modules
+    attributes:
+      label: Which part of Forestry would change?
       multiple: true
       options:
-        - 1.21.1 (NeoForge)
-        - 1.20.1 (Forge)
+        - Core (including bees, trees, and machines)
+        - Butterflies
+        - Farms
+        - Mail
+        - Project-wide or unsure
     validations:
       required: true
   - type: dropdown
     id: kind
     attributes:
-      label: Kind
+      label: Type of change
       options:
         - Gameplay or content
         - Balance or numbers
@@ -29,15 +36,15 @@ body:
   - type: textarea
     id: problem
     attributes:
-      label: What problem does this solve
-      description: What is awkward, missing, or unbalanced
+      label: What problem does this solve?
+      description: Describe what is awkward, missing, or unbalanced in the current Fabric version.
     validations:
       required: true
   - type: textarea
     id: proposal
     attributes:
       label: Proposal
-      description: Your idea for a new feature/tweak to the mod
+      description: Explain how the change would work. For compatibility requests, include the other mod's name and a link to its Fabric version.
     validations:
       required: true
   - type: textarea

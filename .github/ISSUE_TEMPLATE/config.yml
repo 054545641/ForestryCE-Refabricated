@@ -1,5 +1,5 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Discord
+  - name: Upstream Forestry CE Discord
     url: https://discord.gg/49XNRJk
-    about: Questions, modpack help, and quick reports go here first
+    about: Ask general Forestry CE questions here. Use this repository's issue forms for Refabricated bugs and feature requests.

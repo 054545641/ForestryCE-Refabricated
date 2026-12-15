@@ -1,69 +1,91 @@
 name: Bug report
-description: Something is not working properly
+description: Report a bug or crash in Forestry CE - Refabricated for Minecraft 26.2 on Fabric.
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        Try the latest version first, it may already be fixed. One bug per report.
-  - type: dropdown
-    id: version
-    attributes:
-      label: Minecraft version
-      description: "Which Minecraft version are you running Forestry CE - Refabricated on? Pick both if you confirmed it on both."
-      multiple: true
-      options:
-        - 1.21.1 (NeoForge)
-        - 1.20.1 (Forge)
-    validations:
-      required: true
+        This tracker covers **Forestry CE - Refabricated for Minecraft 26.2 on Fabric** (branch `26.2-fabric`).
+        Please try the latest build, search existing issues, and report one bug at a time.
   - type: input
     id: forestry_version
     attributes:
-      label: Forestry CE - Refabricated version
-      placeholder: "ex. 3.0.0-alpha8 or 2.11.0"
+      label: Forestry CE - Refabricated version (Minecraft 26.2, Fabric)
+      description: Enter the exact core mod version or the commit hash if you built it yourself.
+      placeholder: "3.0.0-alpha10"
     validations:
       required: true
   - type: input
     id: loader_version
     attributes:
-      label: Loader version
-      placeholder: "ex. NeoForge 21.1.235 or Forge 47.4.10"
+      label: Fabric Loader version
+      placeholder: "0.19.5"
+    validations:
+      required: true
+  - type: input
+    id: fabric_api_version
+    attributes:
+      label: Fabric API version
+      placeholder: "0.161.0+26.2"
+    validations:
+      required: true
+  - type: checkboxes
+    id: extensions
+    attributes:
+      label: Installed Forestry extensions
+      description: Leave these unchecked if you only use the core mod. Each extension should match the core version.
+      options:
+        - label: Butterflies (`forestrybutterflies`)
+        - label: Farms (`forestryfarms`)
+        - label: Mail (`forestrymail`)
+  - type: dropdown
+    id: environment
+    attributes:
+      label: Where does the problem occur?
+      multiple: true
+      options:
+        - Game startup or main menu
+        - Singleplayer
+        - Multiplayer client
+        - Dedicated server
+        - Building or running from source
     validations:
       required: true
   - type: textarea
     id: what
     attributes:
-      label: What happened
-      description: What you did, what you expected, what happened instead
+      label: What happened?
+      description: Describe what you expected and what actually happened.
     validations:
       required: true
   - type: textarea
     id: repro
     attributes:
       label: Steps to reproduce
+      description: If the issue affects an existing world, mention which version you upgraded from.
       placeholder: |
-        1. Place a ...
-        2. Right click with ...
-        3. ...
+        1. Open a world and ...
+        2. Use ... on ...
+        3. Observe ...
   - type: input
     id: log
     attributes:
       label: Log or crash report
-      description: Upload latest.log or the crash report to https://mclo.gs and paste the link. Required for crashes.
+      description: For crashes, link the full crash report. Otherwise, a link to the relevant client or server latest.log is helpful.
       placeholder: https://mclo.gs/...
   - type: dropdown
     id: other_mods
     attributes:
-      label: Does it happen with only Forestry CE - Refabricated and Patchouli installed?
+      label: Can you reproduce it with only Fabric API and the relevant Forestry modules?
+      description: Patchouli, JEI, and Jade are optional. If another mod is needed to reproduce the issue, list its name and version below.
       options:
         - "Yes"
-        - "No, it needs another mod (name it below)"
-        - "Not sure (haven't tested)"
+        - "No, it only happens with other mods"
+        - "I haven't tested this"
     validations:
       required: true
   - type: textarea
     id: extra
     attributes:
-      label: Anything else
-      description: Screenshots, other mods involved, modpack name
+      label: Other mods and additional details
+      description: For manual issues, include your Patchouli version. Add any client/server differences, modpack details, or screenshots.
