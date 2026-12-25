@@ -20,6 +20,7 @@
       "forestry.fabric.test.F2MachineTests",
       "forestry.fabric.test.F2FuelTests",
       "forestry.fabric.test.F2HousingTests",
+      "forestry.fabric.test.F2HiveFrameTests",
       "forestry.fabric.test.F2UtilityTests",
       "forestry.fabric.test.F2ChunkTests",
       "forestry.fabric.test.F2BackpackTests",
@@ -51,6 +52,7 @@
     ],
     "fabric-client-gametest": [
       "forestry.fabric.test.F3WorktableClientTest",
+      "forestry.fabric.test.F3HiveFrameClientTest",
       "forestry.fabric.test.F3ManualClientTest",
       "forestry.fabric.test.F3CreativeCompatClientTest",
       "forestry.fabric.test.F3LeafItemClientTest",
