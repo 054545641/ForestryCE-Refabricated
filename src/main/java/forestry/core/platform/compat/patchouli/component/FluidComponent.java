@@ -40,10 +40,17 @@ public class FluidComponent implements ICustomComponent {
 	public void extractRenderState(GuiGraphicsExtractor graphics, IComponentRenderContext context, float pticks, int mouseX, int mouseY) {
 		if (this.variant.isBlank() || this.amountMb <= 0 || this.capacityMb <= 0 || this.w <= 0 || this.h <= 0) return;
 
+		var minecraft = Minecraft.getInstance();
 		var state = this.variant.getFluid().defaultFluidState();
-		var model = Minecraft.getInstance().getModelManager().getFluidStateModelSet().get(state);
+		var model = minecraft.getModelManager().getFluidStateModelSet().get(state);
 		var sprite = model.stillMaterial().sprite();
-		int color = model.tintSource() == null ? -1 : ARGB.opaque(model.tintSource().color(state.createLegacyBlock()));
+		int color = -1;
+		if (model.tintSource() != null) {
+			var block = state.createLegacyBlock();
+			color = ARGB.opaque(minecraft.level == null || minecraft.player == null
+				? model.tintSource().color(block)
+				: model.tintSource().colorInWorld(block, minecraft.level, minecraft.player.blockPosition()));
+		}
 		int filled = (int) Math.clamp((double) this.amountMb * this.h / this.capacityMb, 1, this.h);
 		int bottom = this.y + this.h;
 		graphics.enableScissor(this.x, bottom - filled, this.x + this.w, bottom);

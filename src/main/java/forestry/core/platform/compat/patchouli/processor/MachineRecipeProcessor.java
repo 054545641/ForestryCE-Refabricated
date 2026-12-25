@@ -15,6 +15,7 @@ import net.minecraft.world.item.crafting.display.ShapelessCraftingRecipeDisplay;
 import net.minecraft.world.item.crafting.display.SlotDisplay;
 import net.minecraft.world.item.crafting.display.SlotDisplayContext;
 import net.minecraft.world.level.Level;
+import org.jspecify.annotations.Nullable;
 import vazkii.patchouli.api.IComponentProcessor;
 import vazkii.patchouli.api.IVariable;
 import vazkii.patchouli.api.IVariableProvider;
@@ -38,22 +39,25 @@ abstract class MachineRecipeProcessor<R extends IForestryRecipe> implements ICom
 		ItemStack output = variables.get("item", registries).as(ItemStack.class, ItemStack.EMPTY);
 		if (output.isEmpty()) return;
 
+		R recipe = findRecipe(level, variables, output);
+		// A data pack may have removed the recipe. Keep the title and output visible.
+		this.values.put("output", IVariable.from(recipe == null ? output : recipe.getResultItem(registries), registries));
+		if (recipe != null) setupRecipe(level, recipe);
+	}
+
+	@Nullable
+	R findRecipe(Level level, IVariableProvider variables, ItemStack output) {
 		// Prefer the production recipe over e.g. unpacking a crate of humus or bog earth.
 		var preferred = ModUtil.getRegistryName(output.getItem()).withPrefix(this.type.getName() + "/");
 		var match = RecipeUtils.getRecipeHolders(RecipeUtils.getRecipeMap(level), this.type)
-			.filter(holder -> ItemStack.isSameItem(holder.value().getResultItem(registries), output))
+			.filter(holder -> ItemStack.isSameItem(holder.value().getResultItem(level.registryAccess()), output))
 			.min(Comparator.comparing(holder -> !holder.id().identifier().equals(preferred)));
 
 		if (match.isEmpty()) {
-			// A data pack may have removed the recipe. Keep the title and output visible.
 			Forestry.LOGGER.warn("No {} recipe with output {} for the Forester's Manual", this.type.getName(), output);
-			this.values.put("output", IVariable.from(output, registries));
-			return;
+			return null;
 		}
-
-		R recipe = match.get().value();
-		this.values.put("output", IVariable.from(recipe.getResultItem(registries), registries));
-		setupRecipe(level, recipe);
+		return match.get().value();
 	}
 
 	abstract void setupRecipe(Level level, R recipe);

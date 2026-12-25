@@ -79,12 +79,13 @@ public final class P32RecipeTests {
         }
         System.out.println("P32_RECIPE_ROUNDTRIPS " + counts);
         System.out.println("P32_PRODUCTION " + production + " shapeless=" + shapeless + " tiers=" + tiers);
-        int carpenters = net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("forestrymail") ? 217 : 209;
+        boolean mail = net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("forestrymail");
+        int carpenters = mail ? 218 : 210;
         require(production.size() == 11 && production.get("forestry:carpenter") == carpenters
             && production.get("forestry:fabricator") == 288 && tiers.equals(java.util.Set.of(0, 1, 2, 3)), "Missing production recipes or circuit tiers");
-        require(production.values().stream().mapToInt(Integer::intValue).sum() - production.get("forestry:smelter") == carpenters + 369,
+        require(production.values().stream().mapToInt(Integer::intValue).sum() - production.get("forestry:smelter") == carpenters + 370,
             "Unexpected number of non-conditional recipes");
-        if (carpenters == 217) require(shapeless == 89, "Expected 128 shaped and 89 shapeless carpenter recipes");
+        if (mail) require(shapeless == 89, "Expected 129 shaped and 89 shapeless carpenter recipes");
         h.succeed();
     }
 

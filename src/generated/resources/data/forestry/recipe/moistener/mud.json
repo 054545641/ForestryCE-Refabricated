@@ -1,0 +1,9 @@
+{
+  "type": "forestry:moistener",
+  "id": "forestry:moistener/mud",
+  "product": {
+    "id": "minecraft:mud"
+  },
+  "resource": "minecraft:dirt",
+  "time": 1000
+}

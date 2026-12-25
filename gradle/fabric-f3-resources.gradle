@@ -92,7 +92,7 @@ tasks.register('checkFabricDatagen') {
             String key = match.group(1) + ':' + match.group(2)
             if (recipeKeys.put(key, json.type) != null) throw new GradleException("Duplicate recipe key: $key")
         }
-        if (recipeKeys.size() != 755) throw new GradleException("Expected 755 machine and mutation recipes, got ${recipeKeys.size()}")
+        if (recipeKeys.size() != 757) throw new GradleException("Expected 757 machine and mutation recipes, got ${recipeKeys.size()}")
         def evidence = layout.buildDirectory.file('reports/f3/datagen.json').get().asFile
         evidence.parentFile.mkdirs()
         evidence.setText(groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson([status: 'passed', files: prepared.size(), recipeKeys: recipeKeys, sha256: prepared])) + '\n', 'UTF-8')

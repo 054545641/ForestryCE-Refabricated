@@ -1,0 +1,25 @@
+{
+  "type": "forestry:carpenter",
+  "id": "forestry:carpenter/bog_earth_mud",
+  "liquid": {
+    "amount": 1000,
+    "id": "minecraft:water"
+  },
+  "recipe": {
+    "key": {
+      "#": "minecraft:dirt",
+      "X": "minecraft:mud",
+      "Y": "forestry:mulch"
+    },
+    "pattern": [
+      "#X#",
+      "XYX",
+      "#X#"
+    ],
+    "result": {
+      "count": 16,
+      "id": "forestry:bog_earth"
+    }
+  },
+  "time": 5
+}

@@ -307,6 +307,47 @@ public final class F1JeiProbe implements IModPlugin {
         return slots.getFirst().getDisplayedItemStack().orElseThrow();
     }
 
+    static void verifyBogEarthLayouts() {
+        var manager = runtime.getRecipeManager();
+        var fluids = runtime.getJeiHelpers().getPlatformFluidHelper().getFluidIngredientType();
+        var bogEarth = forestry.core.features.CoreTerrain.BOG_EARTH.item();
+        var crafting = manager.createRecipeLookup(RecipeTypes.CRAFTING).get()
+            .filter(recipe -> recipe.id().identifier().getNamespace().equals("forestry")
+                && recipe.id().identifier().getPath().startsWith("bog_earth_mud_")).toList();
+        require(crafting.size() == 4, "Expected four JEI mud crafting recipes");
+        for (var recipe : crafting) {
+            var layout = manager.createRecipeLayoutDrawable(manager.getRecipeCategory(RecipeTypes.CRAFTING), recipe,
+                runtime.getJeiHelpers().getFocusFactory().getEmptyFocusGroup()).orElseThrow().getRecipeSlotsView();
+            boolean bucket = recipe.id().identifier().equals(F1RegistrationTests.id("bog_earth_mud_bucket"));
+            require(ItemStack.matches(output(layout), new ItemStack(bogEarth, bucket ? 9 : 12)), "Wrong JEI yield for " + recipe.id());
+            require(layout.getSlotViews(RecipeIngredientRole.INPUT).stream().flatMap(slot -> slot.getIngredients(VanillaTypes.ITEM_STACK))
+                .anyMatch(stack -> bucket ? stack.is(Items.WATER_BUCKET) : forestry.core.platform.item.FluidContainerItem.getContained(stack)
+                    .equals(FluidVolume.milliBuckets(Fluids.WATER, 1000))), "Missing full water container for " + recipe.id());
+        }
+        for (boolean mud : new boolean[]{false, true}) {
+            var path = mud ? "forestry:carpenter/bog_earth_mud" : "forestry:carpenter/bog_earth";
+            var layout = machineLayout(ForestryRecipeType.CARPENTER, path);
+            var material = mud ? Items.MUD : Items.SAND;
+            var slot = layout.getSlotViews().stream().filter(s -> s.getSlotName().filter("forestry_crafting_1"::equals).isPresent())
+                .findFirst().orElseThrow();
+            require(slot.getIngredients(VanillaTypes.ITEM_STACK).anyMatch(stack -> stack.is(material)), "Wrong JEI input for " + path);
+            require(ItemStack.matches(output(layout), new ItemStack(bogEarth, mud ? 16 : 12)), "Wrong JEI output for " + path);
+            require(fluidSlot(layout, RecipeIngredientRole.INPUT, fluids).equals(List.of(FluidVolume.milliBuckets(Fluids.WATER, 1000))),
+                "Wrong JEI carpenter water cost for " + path);
+        }
+        var moistener = machineLayout(ForestryRecipeType.MOISTENER, "forestry:moistener/mud");
+        require(moistener.getSlotViews(RecipeIngredientRole.INPUT).stream().flatMap(s -> s.getIngredients(VanillaTypes.ITEM_STACK))
+            .anyMatch(stack -> stack.is(Items.DIRT)), "Missing dirt input in JEI");
+        require(moistener.getSlotViews(RecipeIngredientRole.OUTPUT).stream().flatMap(s -> s.getIngredients(VanillaTypes.ITEM_STACK))
+            .anyMatch(stack -> ItemStack.matches(stack, new ItemStack(Items.MUD))), "Missing mud output in JEI");
+        require(fluidSlot(moistener, RecipeIngredientRole.INPUT, fluids).equals(List.of(FluidVolume.milliBuckets(Fluids.WATER, 250))),
+            "Wrong JEI moistener water cost at full speed");
+        var carpenters = manager.createRecipeLookup(ForestryRecipeType.CARPENTER).get()
+            .filter(recipe -> recipe.getId().getPath().startsWith("carpenter/bog_earth")).toList();
+        runtime.getRecipesGui().showRecipes(manager.getRecipeCategory(ForestryRecipeType.CARPENTER), carpenters, List.of());
+        Forestry.LOGGER.info("FORESTRY_BOG_EARTH_JEI_PASSED");
+    }
+
     private static void verifyShapeless(IRecipeSlotsView layout, Item second, ItemStack result) {
         var grid = JeiUtil.getCraftingItems(layout).stream().filter(stack -> !stack.isEmpty()).toList();
         require(grid.size() == 2 && grid.stream().anyMatch(stack -> stack.is(Items.ECHO_SHARD))
