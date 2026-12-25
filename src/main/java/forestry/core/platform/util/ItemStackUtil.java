@@ -2,6 +2,7 @@ package forestry.core.platform.util;
 
 import forestry.api.core.IProduct;
 import it.unimi.dsi.fastutil.Hash;
+import it.unimi.dsi.fastutil.objects.Object2IntLinkedOpenCustomHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.NonNullList;
@@ -15,7 +16,6 @@ import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.level.Level;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.IntFunction;
@@ -68,27 +68,12 @@ public abstract class ItemStackUtil {
 	}
 
 	public static Map<ItemStack, Integer> condensedStackCounts(List<ItemStack> stacks) {
-		Map<ItemStack, Integer> map = new HashMap<>();
+		// the worktable tries equivalent ingredients in inventory order
+		var map = new Object2IntLinkedOpenCustomHashMap<ItemStack>(stacks.size(), ITEM_STACK_STRATEGY);
 
 		for (ItemStack stack : stacks) {
-			if (stack.isEmpty()) {
-				continue;
-			}
-			ItemStack copy = stack.copy();
-			copy.setCount(1);
-
-			// TODO This is terrible stuff, please find another way to solve this :)
-			// The hash map is actually useless as the hash of an ItemStack isn't always the same
-			boolean found = false;
-			for (Map.Entry<ItemStack, Integer> entry : map.entrySet()) {
-				if (isIdenticalItem(entry.getKey(), copy)) {
-					map.put(entry.getKey(), map.get(entry.getKey()) + stack.getCount());
-					found = true;
-					break;
-				}
-			}
-			if (!found) {
-				map.put(copy, stack.getCount());
+			if (!stack.isEmpty()) {
+				map.addTo(stack.copyWithCount(1), stack.getCount());
 			}
 		}
 

@@ -84,55 +84,49 @@ public class RecipeUtils {
 			return null;
 		}
 
-		WorktableCraftingContainer usedMatrix = new WorktableCraftingContainer();
+		WorktableCraftingContainer usedMatrix = originalMatrix.copy();
 		List<ItemStack> stockCopy = ItemStackUtil.condenseStacks(availableItems);
+		Predicate<CraftingInput> matches = candidate -> recipe.matches(candidate, level)
+			&& ItemStack.matches(recipe.assemble(candidate), expectedOutput);
 
-		for (int slot = 0; slot < originalMatrix.getContainerSize(); slot++) {
-			ItemStack stack = originalMatrix.getItem(slot);
-
-			if (!stack.isEmpty()) {
-				ItemStack equivalent = getCraftingEquivalent(stockCopy, originalMatrix, slot, level, recipe, expectedOutput);
-				if (equivalent.isEmpty()) {
-					return null;
-				} else {
-					usedMatrix.setItem(slot, equivalent);
-				}
+		for (int slot = 0; slot < usedMatrix.getContainerSize(); slot++) {
+			if (!usedMatrix.getItem(slot).isEmpty() && !selectIngredient(stockCopy, usedMatrix, slot, matches, new boolean[slot + 1])) {
+				return null;
 			}
 		}
 
-		CraftingInput usedInput = usedMatrix.asCraftInput();
-
-		if (recipe.matches(usedInput, level)) {
-			ItemStack output = recipe.assemble(usedInput);
-			if (ItemStack.matches(output, expectedOutput)) {
-				return usedMatrix;
-			}
-		}
-
-		return null;
+		return usedMatrix;
 	}
 
-	private static ItemStack getCraftingEquivalent(List<ItemStack> stockCopy, WorktableCraftingContainer originalMatrix, int slot, Level level, CraftingRecipe recipe, ItemStack expectedOutput) {
-		ItemStack originalStack = originalMatrix.getItem(slot);
-		CraftingInput input = originalMatrix.asCraftInput();
-
+	private static boolean selectIngredient(List<ItemStack> stockCopy, WorktableCraftingContainer matrix, int slot,
+											Predicate<CraftingInput> matches, boolean[] visited) {
+		visited[slot] = true;
+		ItemStack original = matrix.getItem(slot);
 		for (ItemStack stockStack : stockCopy) {
-			if (!stockStack.isEmpty()) {
-				ItemStack singleStockStack = stockStack.copy();
-				singleStockStack.setCount(1);
-				originalMatrix.setItem(slot, singleStockStack);
+			if (stockStack.isEmpty()) {
+				continue;
+			}
 
-				if (recipe.matches(input, level)) {
-					ItemStack output = recipe.assemble(input);
-					if (ItemStack.matches(output, expectedOutput)) {
-						originalMatrix.setItem(slot, originalStack);
-						return stockStack.split(1);
-					}
-				}
+			matrix.setItem(slot, stockStack.copyWithCount(1));
+			// CraftingInput snapshots the grid at creation
+			if (matches.test(matrix.asCraftInput())) {
+				stockStack.shrink(1);
+				return true;
 			}
 		}
-		originalMatrix.setItem(slot, originalStack);
-		return ItemStack.EMPTY;
+
+		// an earlier, more flexible slot may hold the only usable item
+		for (int other = 0; other < visited.length; other++) {
+			if (visited[other] || matrix.getItem(other).isEmpty()) {
+				continue;
+			}
+			matrix.setItem(slot, matrix.getItem(other).copy());
+			if (matches.test(matrix.asCraftInput()) && selectIngredient(stockCopy, matrix, other, matches, visited)) {
+				return true;
+			}
+		}
+		matrix.setItem(slot, original);
+		return false;
 	}
 
 	@Nullable
