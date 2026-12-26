@@ -14,8 +14,10 @@ import forestry.api.core.IProduct;
 import forestry.api.core.Product;
 import forestry.core.content.machines.recipes.CentrifugeRecipe;
 import forestry.api.core.machines.IForestryRecipe;
+import forestry.api.core.machines.ISmelterRecipe;
 import forestry.api.core.machines.IVariableFermentable;
 import forestry.core.content.machines.recipes.FermenterRecipe;
+import forestry.core.content.machines.gui.GuiSmelter;
 import forestry.core.platform.fluids.ForestryFluids;
 import forestry.core.platform.recipes.jei.ForestryRecipeType;
 import forestry.core.platform.util.JeiUtil;
@@ -26,11 +28,15 @@ import mezz.jei.api.constants.VanillaTypes;
 import mezz.jei.api.gui.ingredient.IRecipeSlotsView;
 import mezz.jei.api.ingredients.IIngredientType;
 import mezz.jei.api.recipe.RecipeIngredientRole;
+import mezz.jei.api.recipe.category.IRecipeCategory;
+import mezz.jei.api.recipe.category.extensions.IRecipeCategoryDecorator;
 import mezz.jei.api.recipe.types.IRecipeType;
+import mezz.jei.api.registration.IAdvancedRegistration;
 import mezz.jei.api.runtime.IJeiRuntime;
 import net.fabricmc.fabric.api.transfer.v1.fluid.FluidVariant;
 import net.fabricmc.fabric.api.recipe.v1.ingredient.DefaultCustomIngredients;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.NbtOps;
@@ -46,11 +52,37 @@ import static forestry.fabric.test.F1RegistrationTests.require;
 
 public final class F1JeiProbe implements IModPlugin {
     private static IJeiRuntime runtime;
+    private static int smelterDraws;
 
     @Override public Identifier getPluginUid() { return F1RegistrationTests.id("f1_test"); }
     @Override public void onRuntimeAvailable(IJeiRuntime available) { runtime = available; }
     @Override public void onRuntimeUnavailable() { runtime = null; }
     public static boolean isReady() { return runtime != null; }
+
+    @Override
+    public void registerAdvanced(IAdvancedRegistration registration) {
+        registration.addRecipeCategoryDecorator(ForestryRecipeType.SMELTER, new IRecipeCategoryDecorator<ISmelterRecipe>() {
+            @Override
+            public void draw(ISmelterRecipe recipe, IRecipeCategory<ISmelterRecipe> category, IRecipeSlotsView slots,
+                             GuiGraphicsExtractor graphics, double mouseX, double mouseY) {
+                smelterDraws++;
+            }
+        });
+    }
+
+    static void checkSmelterArea(GuiSmelter screen, int x, int y, int width, int height) {
+        var helper = runtime.getScreenHelper();
+        var area = helper.getGuiClickableArea(screen, x, y).findFirst().orElseThrow().getArea();
+        require(area.getX() == x && area.getY() == y && area.getWidth() == width && area.getHeight() == height,
+            "Wrong JEI smelter click area at " + x + ", " + y);
+        require(helper.getGuiClickableArea(screen, 103, 47).findAny().isEmpty(), "JEI click area covers the preview slot");
+        smelterDraws = 0;
+    }
+
+    static boolean showingSmelterRecipes(GuiSmelter parent) {
+        var recipes = runtime.getRecipesGui();
+        return Minecraft.getInstance().gui.screen() == recipes && recipes.getParentScreen().orElse(null) == parent && smelterDraws > 0;
+    }
 
     public static void verifyGeneticIngredients() {
         var stacks = runtime.getIngredientManager().getAllItemStacks();

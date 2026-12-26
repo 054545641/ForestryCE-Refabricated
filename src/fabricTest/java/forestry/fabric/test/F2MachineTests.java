@@ -611,6 +611,26 @@ public final class F2MachineTests {
 		h.succeed();
 	}
 
+	@GameTest public void smelterProgressTracksPaidBronzeSteps(GameTestHelper h) {
+		TileSmelter machine = machine(h, "smelter", 1);
+		var bronze = new ItemStack(BuiltInRegistries.ITEM.getValue(F1RegistrationTests.id("bronze_ingot")), 4);
+		machine.setItem(0, new ItemStack(Items.COPPER_INGOT, 3));
+		machine.setItem(1, new ItemStack(BuiltInRegistries.ITEM.getValue(F1RegistrationTests.id("tin_ingot"))));
+		h.assertTrue(machine.hasWork() && machine.getStepsPerWorkCycle() == 40, "Expected the bronze ingot recipe");
+		h.assertTrue(!machine.processWorkStep() && machine.getProgressScaled(50) == 0, "Unpowered smelter advanced");
+		machine.getEnergyManager().setEnergyStored(machine.getEnergyPerWorkCycle());
+		for (int step = 0; step < 40; step++) {
+			h.assertTrue(machine.getProgressScaled(50) == step * 50 / 40, "Incorrect arrow width at step " + step);
+			h.assertTrue(ItemStack.matches(machine.getCraftPreviewInventory().getItem(0), bronze)
+				&& machine.getItem(10).isEmpty(), "Preview or output changed early");
+			h.assertTrue(machine.processWorkStep(), "Smelting stalled at step " + step);
+		}
+		h.assertTrue(machine.getProgressScaled(50) == 0 && machine.getEnergyManager().getEnergyStored() == 0
+			&& machine.getItem(0).isEmpty() && machine.getItem(1).isEmpty() && ItemStack.matches(machine.getItem(10), bronze),
+			"Completed smelt must reset progress and produce one batch");
+		h.succeed();
+	}
+
 	@GameTest public void smelter(GameTestHelper h) {
 		TileSmelter machine = machine(h, "smelter", 1);
 		machine.setItem(0, new ItemStack(Items.AMETHYST_SHARD, 4));
