@@ -9,6 +9,7 @@ import shutil
 import socket
 import subprocess
 import time
+from typing import NamedTuple
 from urllib.request import Request, urlopen
 import uuid
 import zipfile
@@ -26,9 +27,28 @@ MODULE_ARCHIVE_SUFFIXES = {
     "forestrymail": "-mail",
 }
 PORT = 25579
-PLAYERS = {"A": "FceAlpha", "B": "FceBeta", "C": "FceGamma", "D": "FceDelta"}
-# player count, per-direction delay in ms, loss probability, reconnect during processing
-MULTIPLAYER = {"concurrent": (4, 65, 0.05, False), "pair": (2, 50, 0, False), "rejoin": (2, 120, 0, True)}
+PLAYERS = {"A": "FceAlpha", "B": "FceBeta", "C": "FceGamma", "D": "FceDelta",
+           "E": "FceEcho", "F": "FceFoxtrot"}
+
+
+class Scenario(NamedTuple):
+    sizes: tuple[int, ...]
+    delay_ms: int
+    loss_rate: float = 0
+    rejoin: bool = False
+    jitter_ms: int = 0
+    burst_rate: float = 0
+    burst_length: int = 0
+
+
+MULTIPLAYER = {
+    "stress": Scenario((6, 4), 80, jitter_ms=25, burst_rate=.04, burst_length=4),
+    "concurrent": Scenario((4,), 65, loss_rate=.05),
+    "jitter": Scenario((2,), 75, jitter_ms=35),
+    "burst": Scenario((2,), 60, burst_rate=.04, burst_length=4),
+    "pair": Scenario((2,), 50),
+    "rejoin": Scenario((2,), 120, rejoin=True),
+}
 
 
 def digest(path, algorithm="sha256"):
@@ -353,10 +373,10 @@ def wait_for_players(root, server, clients):
     raise TimeoutError(f"Multiplayer probes timed out in {root}")
 
 
-def multiplayer_case(args, scenario, root, runtime, jars, optional, probe):
+def multiplayer_case(args, scenario, count, rounds, root, runtime, jars, optional, probe):
     from fabric_multiplayer_network import MultiplayerNetwork
 
-    count, delay, loss, reconnect = MULTIPLAYER[scenario]
+    delay, reconnect = scenario.delay_ms, scenario.rejoin
     players = list(PLAYERS)[:count]
     with socket.socket() as reserve:
         reserve.bind(("127.0.0.1", 0))
@@ -370,9 +390,12 @@ def multiplayer_case(args, scenario, root, runtime, jars, optional, probe):
             if digest(target) != expected:
                 raise ValueError(f"Unverified test input: {target}")
         if role != "server":
+            # The default graphics preset overrides the short render distance on first launch.
             (mods.parent / "options.txt").write_text(
-                "version:4903\nlang:zh_cn\nguiScale:2\nrenderDistance:3\nsimulationDistance:5\npauseOnLostFocus:false\n"
-                "onboardAccessibility:false\ntutorialStep:none\nskipMultiplayerWarning:true\nmaxFps:60\n"
+                'version:4903\nlang:zh_cn\nguiScale:2\ngraphicsPreset:"custom"\nmipmapLevels:0\nrenderClouds:"false"\n'
+                "renderDistance:3\nsimulationDistance:5\npauseOnLostFocus:false\n"
+                "onboardAccessibility:false\ntutorialStep:none\nskipMultiplayerWarning:true\n"
+                f"maxFps:{30 if count >= 4 else 60}\n"
                 "soundCategory_master:0.0\nenableVsync:false\nfullscreen:false\n", encoding="utf-8")
     game = root / "server"
     shutil.copy2(args.eula_from, game / "eula.txt")
@@ -383,9 +406,12 @@ def multiplayer_case(args, scenario, root, runtime, jars, optional, probe):
         '{"block":"minecraft:dirt","height":2},{"block":"minecraft:grass_block","height":1}],"structure_overrides":[]}\n'
         "difficulty=peaceful\nspawn-protection=0\nview-distance=3\nsimulation-distance=3\npause-when-empty-seconds=0\n",
         encoding="utf-8")
-    jvm = ["-XX:ActiveProcessorCount=4", f"-Dmp.dir={root}", f"-Dmp.players={count}", f"-Dmp.delay={delay}",
+    jvm = [f"-XX:ActiveProcessorCount={2 if count > 4 else 4}", f"-Dmp.dir={root}",
+           f"-Dmp.players={count}", f"-Dmp.delay={delay}", f"-Dmp.rounds={rounds}",
            f"-Dmp.rejoin={str(reconnect).lower()}"]
-    network = MultiplayerNetwork(port, players, delay, loss, args.loss_seed)
+    network = MultiplayerNetwork(port, players, delay, scenario.loss_rate, args.loss_seed,
+                                 jitter_ms=scenario.jitter_ms, burst_rate=scenario.burst_rate,
+                                 burst_length=scenario.burst_length)
     clients = {}
     server, log = launch(runtime, "server", game, 7, extra_jvm=[*jvm, "-Dmp.role=S"])
     try:
@@ -416,27 +442,55 @@ def multiplayer_case(args, scenario, root, runtime, jars, optional, probe):
     with report.open("w", encoding="utf-8") as out:
         verification = subprocess.run(
             [str(JAVA), "-cp", os.pathsep.join([str(probe), *runtime["client_classpath"]]),
-             "forestry.fabric.multiplayer.MultiplayerVerification", str(root), str(count), str(reconnect).lower()],
+             "forestry.fabric.multiplayer.MultiplayerVerification", str(root), str(count), str(reconnect).lower(), str(rounds)],
             cwd=root, stdout=out, stderr=subprocess.STDOUT, timeout=60)
     if verification.returncode or "FORESTRY_MULTIPLAYER_VERIFIED" not in report.read_text(errors="replace"):
         raise RuntimeError(f"Saved inventory or screenshot verification failed, see {report}")
 
 
 def multiplayer(args):
-    inputs = multiplayer_inputs(args)
+    from fabric_multiplayer_capacity import assess, measure
+
+    inputs = None
     root = ROOT / ".local/f3-multiplayer" / str(time.time_ns())
     root.mkdir(parents=True)
     results = {}
+    summary = root / "results.json"
+    print(f"Multiplayer report: {summary}", flush=True)
     for name in (MULTIPLAYER if args.scenario == "all" else [args.scenario]):
+        scenario = MULTIPLAYER[name]
+        host = measure(root)
+        checks = [assess(host, size, args.player_limit) for size in scenario.sizes]
+        count = next((check["players"] for check in checks if not check["reasons"]), 0)
+        rounds = args.stress_rounds if name == "stress" else 1
         case = root / name
-        print(f"Starting multiplayer {name} in {case}", flush=True)
-        results[name] = {"status": "failed", "directory": str(case)}
+        result = results[name] = dict(status="pending", host=host, checks=checks, players=count, rounds=rounds)
+        print(f"FORESTRY_MULTIPLAYER_PREFLIGHT {name} {json.dumps(result)}", flush=True)
+        if count and count != scenario.sizes[0]:
+            print(f"FORESTRY_MULTIPLAYER_DOWNSIZED {name} {scenario.sizes[0]} -> {count}: "
+                  f"{', '.join(checks[0]['reasons'])}", flush=True)
         try:
-            multiplayer_case(args, name, case, *inputs)
-            results[name]["status"] = "passed"
+            if not count:
+                result["status"] = "skipped"
+                print(f"FORESTRY_MULTIPLAYER_SKIPPED {name} {', '.join(checks[-1]['reasons'])}", flush=True)
+                continue
+            if args.preflight_only:
+                result["status"] = "eligible"
+                continue
+            # A small or headless runner needs no game assets or EULA for skipped cases.
+            if inputs is None:
+                inputs = multiplayer_inputs(args)
+            result.update(directory=str(case), status="running")
+            summary.write_text(json.dumps(results, indent=2) + "\n")
+            print(f"Starting multiplayer {name} with {count} players in {case}", flush=True)
+            multiplayer_case(args, scenario, count, rounds, case, *inputs)
+            result["status"] = "passed"
             print(f"FORESTRY_MULTIPLAYER_PASSED {name}", flush=True)
+        except Exception as error:
+            result.update(status="failed", error=str(error))
+            raise
         finally:
-            (root / "results.json").write_text(json.dumps(results, indent=2) + "\n")
+            summary.write_text(json.dumps(results, indent=2) + "\n")
 
 
 if __name__ == "__main__":
@@ -447,6 +501,10 @@ if __name__ == "__main__":
     parser.add_argument("--jars-dir", type=Path, default=ROOT / "build/fabric-26.2/libs")
     parser.add_argument("--scenario", choices=["all", *MULTIPLAYER], default="all")
     parser.add_argument("--loss-seed", type=int, default=262)
+    parser.add_argument("--player-limit", type=int, choices=(0, 2, 4, 6), default=6,
+                        help="Upper bound on concurrent game clients, subject to resource checks")
+    parser.add_argument("--stress-rounds", type=int, choices=range(2, 17), default=5)
+    parser.add_argument("--preflight-only", action="store_true", help="Assess multiplayer capacity without starting games")
     parser.add_argument("--eula-from", type=Path)
     parser.add_argument("--clients", action="store_true")
     parser.add_argument("--append", action="store_true")

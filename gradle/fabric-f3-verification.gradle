@@ -150,8 +150,8 @@ tasks.register('checkFabricF2') { dependsOn 'checkFabricF3' }
 def python = providers.gradleProperty('forestryPython').orElse('python')
 tasks.register('testFabricMultiplayerNetwork', Exec) {
     group = 'verification'
-    description = 'Tests local latency, loss and retransmission without launching Minecraft.'
-    commandLine python.get(), '-B', 'scripts/test_fabric_multiplayer_network.py'
+    description = 'Tests multiplayer admission checks and network conditions without launching Minecraft.'
+    commandLine python.get(), '-B', '-m', 'unittest', 'discover', '-s', 'scripts', '-p', 'test_fabric_multiplayer_*.py'
 }
 
 tasks.register('checkFabricMultiplayer', Exec) {
@@ -164,11 +164,14 @@ tasks.register('checkFabricMultiplayer', Exec) {
     def eula = providers.gradleProperty('forestryEula').orElse('run/fabric-26.2/server-7/eula.txt')
     def scenario = providers.gradleProperty('forestryScenario').orElse('all')
     def seed = providers.gradleProperty('forestryLossSeed').orElse('262')
+    def limit = providers.gradleProperty('forestryPlayerLimit').orElse('6')
+    def rounds = providers.gradleProperty('forestryStressRounds').orElse('5')
     doFirst {
         commandLine python.get(), '-B', 'scripts/test-fabric-release.py', 'multiplayer',
             '--runtime-manifest', runtime.get(), '--eula-from', eula.get(),
             '--multiplayer-probe', probe.get().asFile, '--jars-dir', jars.get().asFile,
-            '--scenario', scenario.get(), '--loss-seed', seed.get()
+            '--scenario', scenario.get(), '--loss-seed', seed.get(),
+            '--player-limit', limit.get(), '--stress-rounds', rounds.get()
     }
 }
 

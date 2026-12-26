@@ -24,6 +24,7 @@ import java.util.stream.Collectors;
 public final class MultiplayerServer extends MultiplayerProbe implements DedicatedServerModInitializer {
 	private MinecraftServer server;
 	private TileSmelter machine;
+	private WorktableTile table;
 	private UUID reconnectingPlayer;
 
 	@Override
@@ -41,12 +42,18 @@ public final class MultiplayerServer extends MultiplayerProbe implements Dedicat
 		if (REJOIN) reconnect();
 		smelterStep(39);
 		smelterStep(40);
-		race(Race.BRONZE);
+		race(Race.BRONZE, 1);
+		closeMenus(Race.BRONZE.key);
 
 		signal("worktable");
-		await("shared torch recipe", () -> allPlayers(player -> worktable(player.containerMenu, true)));
-		awaitClients("table-open");
-		race(Race.TORCHES);
+		for (int round = 1; round <= ROUNDS; round++) {
+			String key = Race.TORCHES.key(round);
+			if (round > 1) act("refill " + key, this::refill);
+			await("shared recipe " + key, () -> allPlayers(player -> worktable(player.containerMenu, true)));
+			awaitClients("ready-" + key);
+			race(Race.TORCHES, round);
+		}
+		closeMenus(Race.TORCHES.key);
 
 		signal("apiary");
 		await("open apiary", () -> allPlayers(player -> player.containerMenu instanceof BeeHousingMenu));
@@ -111,9 +118,8 @@ public final class MultiplayerServer extends MultiplayerProbe implements Dedicat
 		machine.setItem(1, new ItemStack(item("tin_ingot")));
 		check(machine.hasWork() && machine.getStepsPerWorkCycle() == STEPS, "Missing bronze recipe");
 
-		var table = (WorktableTile) level.getBlockEntity(WORKTABLE);
-		table.setItem(0, new ItemStack(Items.COAL));
-		table.setItem(1, new ItemStack(Items.STICK));
+		table = (WorktableTile) level.getBlockEntity(WORKTABLE);
+		refill();
 		var pattern = new WorktableCraftingContainer();
 		pattern.setItem(0, new ItemStack(Items.COAL));
 		pattern.setItem(3, new ItemStack(Items.STICK));
@@ -133,6 +139,12 @@ public final class MultiplayerServer extends MultiplayerProbe implements Dedicat
 			}
 		}
 		log("ONLINE " + ROLES.size() + " " + describe());
+	}
+
+	private void refill() {
+		check(table.getItem(0).isEmpty() && table.getItem(1).isEmpty(), "Unconsumed worktable stock");
+		table.setItem(0, new ItemStack(Items.COAL));
+		table.setItem(1, new ItemStack(Items.STICK));
 	}
 
 	private void powerTo(int step) {
@@ -163,31 +175,32 @@ public final class MultiplayerServer extends MultiplayerProbe implements Dedicat
 		act("verify reconnect", () -> log("REJOIN step=30 " + describe()));
 	}
 
-	private void race(Race race) {
-		act("schedule " + race.key, () -> publish("S-go-" + race.key, Long.toString(System.currentTimeMillis() + 1000)));
-		awaitClients("sent-" + race.key);
+	private void race(Race race, int round) {
+		String key = race.key(round);
+		act("schedule " + key, () -> publish("S-go-" + key, Long.toString(System.currentTimeMillis() + 1000)));
+		awaitClients("sent-" + key);
 		// the hotbar change follows the click on the same connection, even with retransmissions
-		await("all inputs received", () -> allPlayers(player -> player.getInventory().getSelectedSlot() == race.destination + 1));
-		act("verify " + race.key, () -> verifyRace(race));
-		awaitClients("stored-" + race.key);
-		await("stored " + race.key, () -> ROLES.stream().allMatch(role -> player(role).containerMenu.getCarried().isEmpty()
-			&& player(role).getInventory().countItem(race.product()) == race.expected(role)));
-		act("count " + race.key, () -> log("CONSERVED " + race.key + " " + describe()));
-		closeMenus(race.key);
+		await("all inputs received", () -> allPlayers(player -> player.getInventory().getSelectedSlot() == race.hotbar(round)));
+		act("verify " + key, () -> verifyRace(race, round));
+		awaitClients("stored-" + key);
+		await("stored " + key, () -> ROLES.stream().allMatch(role -> player(role).containerMenu.getCarried().isEmpty()
+			&& player(role).getInventory().countItem(race.product()) == race.expected(role, round)));
+		act("count " + key, () -> log("CONSERVED " + key + " total=" + round * 4 + " " + describe()));
 	}
 
-	private void verifyRace(Race race) {
-		var times = ROLES.stream().mapToLong(role -> Long.parseLong(read(role + "-sent-" + race.key))).summaryStatistics();
+	private void verifyRace(Race race, int round) {
+		String key = race.key(round);
+		var times = ROLES.stream().mapToLong(role -> Long.parseLong(read(role + "-sent-" + key))).summaryStatistics();
 		long spread = times.getMax() - times.getMin();
 		check(spread < 2L * DELAY_MS + 50, "Race outside one round trip plus a tick: " + spread + "ms");
 		var winners = ROLES.stream().filter(role -> !player(role).containerMenu.getCarried().isEmpty()).toList();
 		check(winners.size() == 1, "Expected one winner " + describe());
 		String winner = winners.getFirst();
 		check(exact(player(winner).containerMenu.getCarried(), race.product(), 4), "Incorrect output " + describe());
-		check(allPlayers(player -> race.depleted(player.containerMenu) && player.getInventory().countItem(race.product()) == 0),
-			"Unexpected stock " + describe());
-		log(race.key + " race delta_ms=" + spread + " winner=" + winner + " " + describe());
-		publish("S-won-" + race.key, winner);
+		check(ROLES.stream().allMatch(role -> race.depleted(player(role).containerMenu)
+			&& player(role).getInventory().countItem(race.product()) == race.expected(role, round - 1)), "Unexpected stock " + describe());
+		log(key + " race delta_ms=" + spread + " winner=" + winner + " " + describe());
+		publish("S-won-" + key, winner);
 	}
 
 	private void closeMenus(String key) {

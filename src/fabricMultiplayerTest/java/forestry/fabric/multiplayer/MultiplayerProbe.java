@@ -42,7 +42,9 @@ abstract class MultiplayerProbe {
 	static final int MATERIALS = 18;
 	static final int STEPS = 40;
 
-	static final List<String> ROLES = List.of("A", "B", "C", "D").subList(0, Integer.getInteger("mp.players"));
+	static final List<String> ROLES = List.of("A", "B", "C", "D", "E", "F").subList(0, Integer.getInteger("mp.players"));
+	static final int ROUNDS = Integer.getInteger("mp.rounds", 1);
+	static final int JOIN_TIMEOUT = ROLES.size() == 6 ? 350 : 240;
 	static final String ROLE = System.getProperty("mp.role");
 	static final int DELAY_MS = Integer.getInteger("mp.delay");
 	static final boolean REJOIN = Boolean.getBoolean("mp.rejoin");
@@ -70,8 +72,21 @@ abstract class MultiplayerProbe {
 			return this == BRONZE ? menu instanceof ContainerSmelter && !menu.getSlot(output).hasItem() : worktable(menu, false);
 		}
 
-		int expected(String role) {
-			return read("S-won-" + key).equals(role) ? 4 : 0;
+		String key(int round) {
+			return round == 1 ? key : key + "-" + round;
+		}
+
+		int hotbar(int round) {
+			// each click must be followed by a different selected slot on the same connection
+			return destination + 1 + (round - 1) % 2;
+		}
+
+		int expected(String role, int throughRound) {
+			int total = 0;
+			for (int round = 1; round <= throughRound; round++) {
+				if (read("S-won-" + key(round)).equals(role)) total += 4;
+			}
+			return total;
 		}
 	}
 
@@ -87,6 +102,8 @@ abstract class MultiplayerProbe {
 			case "B" -> "FceBeta";
 			case "C" -> "FceGamma";
 			case "D" -> "FceDelta";
+			case "E" -> "FceEcho";
+			case "F" -> "FceFoxtrot";
 			default -> throw new IllegalArgumentException(role);
 		};
 	}
@@ -115,7 +132,8 @@ abstract class MultiplayerProbe {
 		var loader = FabricLoader.getInstance();
 		check(!loader.isDevelopmentEnvironment(), "Expected release JARs");
 		check(loader.isModLoaded("jei") == ROLE.equals("A"), "Only player A should have JEI");
-		check(ROLES.size() == 2 || ROLES.size() == 4, "Expected two or four players");
+		check(ROLES.size() == 2 || ROLES.size() == 4 || ROLES.size() == 6, "Expected two, four or six players");
+		check(ROUNDS >= 1 && ROUNDS <= 16, "Torch rounds must fit in one stack per player");
 		for (String mod : List.of("forestry", "forestryfarms", "forestrybutterflies", "forestrymail")) {
 			var paths = loader.getModContainer(mod).orElseThrow().getOrigin().getPaths();
 			check(paths.size() == 1 && paths.getFirst().toString().endsWith(".jar"), "Unexpected module origin " + paths);
@@ -185,7 +203,7 @@ abstract class MultiplayerProbe {
 			if (step.done.getAsBoolean()) {
 				steps.removeFirst();
 				ticks = 0;
-			} else if (System.nanoTime() - started > (step.name.contains("join") ? 240 : 60) * 1_000_000_000L) {
+			} else if (System.nanoTime() - started > (step.name.contains("join") ? JOIN_TIMEOUT : 60) * 1_000_000_000L) {
 				throw new AssertionError("Timed out " + describe());
 			}
 		} catch (Throwable error) {
@@ -257,7 +275,8 @@ abstract class MultiplayerProbe {
 			check(inventory.countItem(ingredient) == 0, "Unexpected leftover " + ingredient + " " + role);
 		}
 		for (Race race : Race.values()) {
-			check(inventory.countItem(race.product()) == race.expected(role), "Wrong count of " + race.product() + " " + role);
+			int rounds = race == Race.TORCHES ? ROUNDS : 1;
+			check(inventory.countItem(race.product()) == race.expected(role, rounds), "Wrong count of " + race.product() + " " + role);
 		}
 		log("FINAL " + state(player));
 	}

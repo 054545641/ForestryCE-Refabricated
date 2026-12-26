@@ -30,8 +30,8 @@ jobs:
           cache-disabled: true
       - name: Build four jars and verify isolation
         run: bash gradlew build gametestClasses stageFabricDistribution -PwithJade=false -PwithJei=false --console=plain
-      - name: Test local multiplayer network simulation
-        run: python3 -B scripts/test_fabric_multiplayer_network.py
+      - name: Test multiplayer resource checks and network simulation
+        run: python3 -B -m unittest discover -s scripts -p 'test_fabric_multiplayer_*.py'
       - name: Report generated Minecraft JAR hashes
         if: failure()
         run: python3 scripts/report-loom-jar.py --minecraft-maven .gradle/loom-cache/minecraftMaven --output build/reports/dependency-verification/loom-jars.json

@@ -1,5 +1,6 @@
 """Exercise the Fabric multiplayer link with a local TCP echo endpoint."""
 from concurrent.futures import ThreadPoolExecutor
+from itertools import islice
 import os
 import socket
 import socketserver
@@ -63,6 +64,62 @@ class MultiplayerNetworkTest(unittest.TestCase):
             self.assertEqual(player["upstream"]["dropped"], 1)
             self.assertEqual(player["downstream"]["dropped"], 2)
             network.verify()
+
+    def test_seeded_bursts_and_jitter_are_independent(self):
+        def sequence(stream, **options):
+            link = MultiplayerNetwork(self.port, ["A"], 80, 0, 262, **options)
+            return list(islice(link._packet_effects(stream), 200))
+
+        settings = dict(jitter_ms=25, burst_rate=.1, burst_length=4)
+        packets = sequence("262:A:1:upstream", **settings)
+        self.assertEqual(packets, sequence("262:A:1:upstream", **settings))
+        for stream in ("262:A:1:downstream", "262:A:2:upstream", "262:B:1:upstream"):
+            self.assertNotEqual(packets, sequence(stream, **settings))
+        starts = [i for i, (_, _, index) in enumerate(packets) if index == 1]
+        self.assertTrue(starts)
+        for start in starts:
+            group = packets[start:start + 4]
+            self.assertEqual([index for _, _, index in group], list(range(1, len(group) + 1)))
+        no_jitter = sequence("262:A:1:upstream", burst_rate=.1, burst_length=4)
+        self.assertEqual([(s, 0, i) for s, _, i in packets], no_jitter)
+
+    def test_concurrent_bursts_recover_in_order_with_jitter(self):
+        with MultiplayerNetwork(self.port, ["A", "B"], 5, .1, 262,
+                                jitter_ms=4, burst_rate=.12, burst_length=4) as network:
+            payload = bytes(range(256)) * 1024
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                transfers = [executor.submit(exchange, port, payload) for port in network.ports.values()]
+                for transfer in transfers:
+                    self.assertEqual(transfer.result(), payload)
+            network.verify()
+            for player in network.stats()["players"].values():
+                for direction in ("upstream", "downstream"):
+                    stats = player[direction]
+                    self.assertTrue(-4 <= stats["min_jitter_ms"] < 0 < stats["max_jitter_ms"] <= 4)
+                    self.assertGreater(stats["bursts_recovered"], 0)
+                    self.assertEqual(stats["burst_recovered"], stats["burst_dropped"])
+                    self.assertEqual(stats["bursts_recovered"], stats["burst_recovered"] // 4)
+                    self.assertGreater(stats["dropped"], stats["burst_dropped"])
+                    self.assertEqual(stats["dropped"], stats["retransmitted"])
+                    self.assertEqual(stats["packets"], stats["delivered"])
+
+    def test_partial_bursts_cannot_be_combined_across_reconnects(self):
+        with MultiplayerNetwork(self.port, ["A"], 1, 0, 262, burst_rate=1, burst_length=2) as network:
+            for _ in range(2):
+                self.assertEqual(exchange(network.ports["A"], b"x"), b"x")
+            with self.assertRaisesRegex(AssertionError, "No complete"):
+                network.verify()
+        with MultiplayerNetwork(self.port, ["A"], 1, 0, 262, jitter_ms=1) as network:
+            self.assertEqual(exchange(network.ports["A"], b"x"), b"x")
+            with self.assertRaisesRegex(AssertionError, "variation"):
+                network.verify()
+
+    def test_invalid_burst_and_jitter_settings(self):
+        for jitter, rate, length in [(-1, 0, 0), (11, 0, 0), (0, -1, 3), (0, 1.01, 3),
+                                     (0, .1, 0), (0, 0, 3), (0, .1, 1), (0, .1, 2.5)]:
+            with self.subTest(jitter=jitter, rate=rate, length=length), self.assertRaises(ValueError):
+                MultiplayerNetwork(self.port, ["A"], 10, 0, 1, jitter_ms=jitter,
+                                   burst_rate=rate, burst_length=length)
 
     def test_rejoin_and_short_connections(self):
         with MultiplayerNetwork(self.port, ["B"], 8, 0, 1) as network:

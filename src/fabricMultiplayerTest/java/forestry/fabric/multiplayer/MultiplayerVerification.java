@@ -9,27 +9,35 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
 
 public final class MultiplayerVerification {
-	private static final List<String> NAMES = List.of("FceAlpha", "FceBeta", "FceGamma", "FceDelta");
+	private static final List<String> NAMES = List.of("FceAlpha", "FceBeta", "FceGamma", "FceDelta", "FceEcho", "FceFoxtrot");
 
 	public static void main(String[] args) throws IOException {
 		Path run = Path.of(args[0]);
 		int players = Integer.parseInt(args[1]);
-		if (players != 2 && players != 4) throw new IllegalArgumentException("Expected two or four players");
+		if (players != 2 && players != 4 && players != 6) throw new IllegalArgumentException("Expected two, four or six players");
 		boolean rejoin = Boolean.parseBoolean(args[2]);
+		int rounds = args.length > 3 ? Integer.parseInt(args[3]) : 1;
+		if (rounds < 1 || rounds > 16) throw new IllegalArgumentException("Expected 1 to 16 torch rounds");
 		String bronze = winner(run, "bronze", players);
-		String torches = winner(run, "torches", players);
+		List<String> torches = new ArrayList<>();
+		for (int round = 1; round <= rounds; round++) {
+			torches.add(winner(run, round == 1 ? "torches" : "torches-" + round, players));
+		}
 		int screenshots = 0;
 		for (int i = 0; i < players; i++) {
 			String role = Character.toString('A' + i);
 			Map<String, Integer> expected = new TreeMap<>();
 			if (role.equals(bronze)) expected.put("forestry:bronze_ingot", 4);
-			if (role.equals(torches)) expected.put("minecraft:torch", 4);
+			for (String winner : torches) {
+				if (role.equals(winner)) expected.merge("minecraft:torch", 4, Integer::sum);
+			}
 			if (role.equals("A") || role.equals("C")) {
 				expected.put("forestry:bog_earth", 9);
 				expected.put("minecraft:bucket", 1);
@@ -49,7 +57,7 @@ public final class MultiplayerVerification {
 			}
 		}
 		System.out.printf("FORESTRY_MULTIPLAYER_VERIFIED players=%d bronze=%s torches=%s screenshots=%d samples=%d%n",
-			players, bronze, torches, screenshots, screenshots * 6);
+			players, bronze, String.join(",", torches), screenshots, screenshots * 6);
 	}
 
 	private static String winner(Path run, String race, int players) throws IOException {

@@ -10,7 +10,9 @@ param(
     [string]$EulaFrom = 'run/fabric-26.2/server-7/eula.txt',
     [string]$RuntimeManifest = '.local/f3-production/runtime/manifest.json',
     [string]$Python = 'python',
-    [int]$LossSeed = 262
+    [int]$LossSeed = 262,
+    [ValidateSet(0, 2, 4, 6)][int]$PlayerLimit = 6,
+    [ValidateRange(2, 16)][int]$StressRounds = 5
 )
 
 $ErrorActionPreference = 'Stop'
@@ -35,9 +37,27 @@ function Invoke-F3Check([string]$Name, [string[]]$GradleArguments, [string[]]$Ma
     if ($text -match "Couldn't parse|Error loading recipe|Failed to load registries|Missing (item model|textures in model).*forestry|Registry 'forestry:.*was empty after loading|Unknown registry key.*forestry|Failed to parse.*forestry|Failed to load blockstate.*forestry|Missing model for variant:.*forestry|Error loading item model.*forestry|Unable to bake.*forestry|Missing referenced model.*forestry") {
         throw "$Name reported a Forestry resource or registry error; inspect $log"
     }
-    $results.Add([ordered]@{ name = $Name; arguments = $arguments; passed = $true; log = $log; sha256 = (Get-FileHash -LiteralPath $log -Algorithm SHA256).Hash.ToLowerInvariant() })
+    $entry = [ordered]@{ name = $Name; arguments = $arguments; passed = $true; log = $log; sha256 = (Get-FileHash -LiteralPath $log -Algorithm SHA256).Hash.ToLowerInvariant() }
+    if ($Name -eq 'multiplayer') {
+        $cases = [ordered]@{}
+        foreach ($case in 'pair', 'rejoin', 'concurrent', 'jitter', 'burst', 'stress') {
+            $outcome = [regex]::Matches($text, "(?m)^FORESTRY_MULTIPLAYER_(PASSED|SKIPPED) $case\b[^\r\n]*")
+            if ($outcome.Count -ne 1) { throw "Missing or duplicate multiplayer result for $case" }
+            $cases[$case] = $outcome[0].Groups[1].Value.ToLowerInvariant()
+        }
+        $entry.cases = $cases
+        if ($text -match '(?m)^Multiplayer report: ([^\r\n]+)') { $entry.report = $Matches[1] }
+        if ($text -match '(?m)^FORESTRY_MULTIPLAYER_DOWNSIZED ([^\r\n]+)') { $entry.downsized = $Matches[1] }
+        if ($cases.Values -contains 'skipped') {
+            $entry.passed = $null
+            $entry.status = if ($cases.Values -contains 'passed') { 'partial' } else { 'skipped' }
+        } else {
+            $entry.status = 'passed'
+        }
+    }
+    $results.Add($entry)
     ConvertTo-Json -InputObject @($results.ToArray()) -Depth 5 | Set-Content -LiteralPath $summary -Encoding utf8
-    Write-Host "$Name passed"
+    if ($Name -eq 'multiplayer') { Write-Host "$Name $($entry.status)" } else { Write-Host "$Name passed" }
 }
 
 Push-Location $repoRoot
@@ -71,10 +91,9 @@ try {
     }
     if ($Multiplayer) {
         Invoke-F3Check 'multiplayer' @('checkFabricMultiplayer', "-PforestryEula=$EulaFrom",
-            "-PforestryRuntimeManifest=$RuntimeManifest", "-PforestryPython=$Python", "-PforestryLossSeed=$LossSeed") `
-            @('FORESTRY_MULTIPLAYER_PASSED pair', 'FORESTRY_MULTIPLAYER_PASSED rejoin',
-              'FORESTRY_MULTIPLAYER_PASSED concurrent', 'BUILD SUCCESSFUL')
+            "-PforestryRuntimeManifest=$RuntimeManifest", "-PforestryPython=$Python", "-PforestryLossSeed=$LossSeed",
+            "-PforestryPlayerLimit=$PlayerLimit", "-PforestryStressRounds=$StressRounds") @('BUILD SUCCESSFUL')
     }
     ConvertTo-Json -InputObject @($results.ToArray()) -Depth 5 | Set-Content -LiteralPath $summary -Encoding utf8
-    Write-Host "F3 checks passed. Evidence: $summary"
+    Write-Host "F3 checks completed. Evidence: $summary"
 } finally { Pop-Location }

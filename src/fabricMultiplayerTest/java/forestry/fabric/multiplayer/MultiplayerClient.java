@@ -44,14 +44,21 @@ public final class MultiplayerClient extends MultiplayerProbe implements ClientM
 		if (REJOIN) reconnect();
 		smelterStep(39);
 		smelterStep(40);
-		race(Race.BRONZE);
+		race(Race.BRONZE, 1);
+		awaitServer("close-" + Race.BRONZE.key);
+		closeMenu();
 
 		awaitServer("worktable");
 		open(WORKTABLE, WorktableMenu.class);
-		await("torch recipe", () -> worktable(menu(), true));
-		screenshot("torch-preview");
-		signal("table-open");
-		race(Race.TORCHES);
+		for (int round = 1; round <= ROUNDS; round++) {
+			String key = Race.TORCHES.key(round);
+			await("torch recipe " + key, () -> worktable(menu(), true));
+			if (round == 1) screenshot("torch-preview");
+			signal("ready-" + key);
+			race(Race.TORCHES, round);
+		}
+		awaitServer("close-" + Race.TORCHES.key);
+		closeMenu();
 
 		apiary();
 		craft();
@@ -121,8 +128,11 @@ public final class MultiplayerClient extends MultiplayerProbe implements ClientM
 	private void open(BlockPos pos, Class<? extends AbstractContainerMenu> type) {
 		await("reach " + pos, () -> client.gui.screen() == null && !client.level.getBlockState(pos).isAir()
 			&& client.player.distanceToSqr(Vec3.atCenterOf(pos)) < 25);
-		act("use " + pos, () -> client.gameMode.useItemOn(client.player, InteractionHand.MAIN_HAND,
-			new BlockHitResult(Vec3.atCenterOf(pos), Direction.NORTH, pos, false)));
+		act("use " + pos, () -> {
+			check(client.player.getMainHandItem().isEmpty() && client.player.getOffhandItem().isEmpty(), "Expected empty hands " + describe());
+			client.gameMode.useItemOn(client.player, InteractionHand.MAIN_HAND,
+				new BlockHitResult(Vec3.atCenterOf(pos), Direction.NORTH, pos, false));
+		});
 		await("open " + type.getSimpleName(), () -> client.gui.screen() != null && type.isInstance(menu()));
 	}
 
@@ -148,29 +158,29 @@ public final class MultiplayerClient extends MultiplayerProbe implements ClientM
 		client.gameMode.handleContainerInput(menu().containerId, slot, 0, ContainerInput.PICKUP, client.player);
 	}
 
-	private void race(Race race) {
-		awaitServer("go-" + race.key);
-		await("race " + race.key, () -> {
+	private void race(Race race, int round) {
+		String key = race.key(round);
+		awaitServer("go-" + key);
+		await("race " + key, () -> {
 			long now = System.currentTimeMillis();
-			long start = Long.parseLong(read("S-go-" + race.key));
+			long start = Long.parseLong(read("S-go-" + key));
 			if (now < start + (REJOIN && ROLE.equals("B") ? DELAY_MS / 2 : 0)) return false;
 			check(menu().getSlot(race.output).hasItem() && menu().getCarried().isEmpty(), "Output already taken " + describe());
 			click(race.output);
-			client.player.getInventory().setSelectedSlot(race.destination + 1);
-			publish(ROLE + "-sent-" + race.key, Long.toString(now));
+			client.player.getInventory().setSelectedSlot(race.hotbar(round));
+			publish(ROLE + "-sent-" + key, Long.toString(now));
 			return true;
 		});
-		awaitServer("won-" + race.key);
-		await("corrected " + race.key, () -> exact(menu().getCarried(), race.product(), race.expected(ROLE)) && race.depleted(menu()));
-		screenshot("race-" + race.key);
-		act("store " + race.key, () -> {
+		awaitServer("won-" + key);
+		await("corrected " + key, () -> exact(menu().getCarried(), race.product(), read("S-won-" + key).equals(ROLE) ? 4 : 0)
+			&& race.depleted(menu()));
+		screenshot("race-" + key);
+		act("store " + key, () -> {
 			if (!menu().getCarried().isEmpty()) click(race.destination);
 		});
-		await("stored " + race.key, () -> menu().getCarried().isEmpty()
-			&& client.player.getInventory().countItem(race.product()) == race.expected(ROLE));
-		signal("stored-" + race.key);
-		awaitServer("close-" + race.key);
-		closeMenu();
+		await("stored " + key, () -> menu().getCarried().isEmpty()
+			&& client.player.getInventory().countItem(race.product()) == race.expected(ROLE, round));
+		signal("stored-" + key);
 	}
 
 	private void smelterStep(int step) {
