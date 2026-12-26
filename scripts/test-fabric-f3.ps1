@@ -5,7 +5,12 @@ param(
     [switch]$DedicatedServers,
     [switch]$Persistence,
     [switch]$Datagen,
-    [switch]$Offline
+    [switch]$Offline,
+    [switch]$Multiplayer,
+    [string]$EulaFrom = 'run/fabric-26.2/server-7/eula.txt',
+    [string]$RuntimeManifest = '.local/f3-production/runtime/manifest.json',
+    [string]$Python = 'python',
+    [int]$LossSeed = 262
 )
 
 $ErrorActionPreference = 'Stop'
@@ -63,6 +68,12 @@ try {
             }
             Invoke-F3Check "server-$mask" @('runServer', "-PforestryModules=$mask", '-PserverAutoExit=true', '-PwithJade=false', '-PwithJei=false') @('FORESTRY_F2_SERVER_READY', 'All dimensions are saved', 'BUILD SUCCESSFUL')
         }
+    }
+    if ($Multiplayer) {
+        Invoke-F3Check 'multiplayer' @('checkFabricMultiplayer', "-PforestryEula=$EulaFrom",
+            "-PforestryRuntimeManifest=$RuntimeManifest", "-PforestryPython=$Python", "-PforestryLossSeed=$LossSeed") `
+            @('FORESTRY_MULTIPLAYER_PASSED pair', 'FORESTRY_MULTIPLAYER_PASSED rejoin',
+              'FORESTRY_MULTIPLAYER_PASSED concurrent', 'BUILD SUCCESSFUL')
     }
     ConvertTo-Json -InputObject @($results.ToArray()) -Depth 5 | Set-Content -LiteralPath $summary -Encoding utf8
     Write-Host "F3 checks passed. Evidence: $summary"

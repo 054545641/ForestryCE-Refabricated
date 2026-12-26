@@ -144,8 +144,33 @@ tasks.register('checkFabricF3') {
         logger.lifecycle('FORESTRY_F3_FOUR_JARS_VERIFIED')
     }
 }
-tasks.named('check') { dependsOn 'checkFabricF3' }
+tasks.named('check') { dependsOn 'checkFabricF3', 'multiplayerProbeJar' }
 tasks.register('checkFabricF2') { dependsOn 'checkFabricF3' }
+
+def python = providers.gradleProperty('forestryPython').orElse('python')
+tasks.register('testFabricMultiplayerNetwork', Exec) {
+    group = 'verification'
+    description = 'Tests local latency, loss and retransmission without launching Minecraft.'
+    commandLine python.get(), '-B', 'scripts/test_fabric_multiplayer_network.py'
+}
+
+tasks.register('checkFabricMultiplayer', Exec) {
+    group = 'verification'
+    description = 'Runs release multiplayer scenarios using an accepted EULA and a prepared Fabric runtime.'
+    dependsOn 'checkFabricF3', 'multiplayerProbeJar', 'testFabricMultiplayerNetwork'
+    def probe = tasks.named('multiplayerProbeJar', Jar).flatMap { it.archiveFile }
+    def jars = tasks.named('jar', Jar).flatMap { it.destinationDirectory }
+    def runtime = providers.gradleProperty('forestryRuntimeManifest').orElse('.local/f3-production/runtime/manifest.json')
+    def eula = providers.gradleProperty('forestryEula').orElse('run/fabric-26.2/server-7/eula.txt')
+    def scenario = providers.gradleProperty('forestryScenario').orElse('all')
+    def seed = providers.gradleProperty('forestryLossSeed').orElse('262')
+    doFirst {
+        commandLine python.get(), '-B', 'scripts/test-fabric-release.py', 'multiplayer',
+            '--runtime-manifest', runtime.get(), '--eula-from', eula.get(),
+            '--multiplayer-probe', probe.get().asFile, '--jars-dir', jars.get().asFile,
+            '--scenario', scenario.get(), '--loss-seed', seed.get()
+    }
+}
 
 tasks.register('stageFabricDistribution', Sync) {
     group = 'distribution'

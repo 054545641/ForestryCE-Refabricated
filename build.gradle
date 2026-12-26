@@ -27,6 +27,7 @@ repositories {
 sourceSets {
     resourceGenerator
     releaseProbe
+    multiplayerProbe
     butterflies
     farms
     mail
@@ -45,6 +46,14 @@ tasks.register('releaseProbeJar', Jar) {
     archiveBaseName = 'forestry-fabric-release-probe'
     destinationDirectory = layout.buildDirectory.dir('test-tools')
     from sourceSets.releaseProbe.output
+}
+sourceSets.multiplayerProbe.java.setSrcDirs(['src/fabricMultiplayerTest/java'])
+sourceSets.multiplayerProbe.resources.setSrcDirs(['src/fabricMultiplayerTest/resources'])
+sourceSets.multiplayerProbe.compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+tasks.register('multiplayerProbeJar', Jar) {
+    archiveBaseName = 'forestry-fabric-multiplayer-probe'
+    destinationDirectory = layout.buildDirectory.dir('test-tools')
+    from sourceSets.multiplayerProbe.output
 }
 def f2Sources = new JsonSlurper().parse(file('gradle/fabric-f2-sources.json'))
 def f3Sources = new JsonSlurper().parse(file('gradle/fabric-f3-sources.json'))

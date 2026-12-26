@@ -1,0 +1,100 @@
+package forestry.fabric.multiplayer;
+
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtAccounter;
+import net.minecraft.nbt.NbtIo;
+
+import javax.imageio.ImageIO;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.UUID;
+
+public final class MultiplayerVerification {
+	private static final List<String> NAMES = List.of("FceAlpha", "FceBeta", "FceGamma", "FceDelta");
+
+	public static void main(String[] args) throws IOException {
+		Path run = Path.of(args[0]);
+		int players = Integer.parseInt(args[1]);
+		if (players != 2 && players != 4) throw new IllegalArgumentException("Expected two or four players");
+		boolean rejoin = Boolean.parseBoolean(args[2]);
+		String bronze = winner(run, "bronze", players);
+		String torches = winner(run, "torches", players);
+		int screenshots = 0;
+		for (int i = 0; i < players; i++) {
+			String role = Character.toString('A' + i);
+			Map<String, Integer> expected = new TreeMap<>();
+			if (role.equals(bronze)) expected.put("forestry:bronze_ingot", 4);
+			if (role.equals(torches)) expected.put("minecraft:torch", 4);
+			if (role.equals("A") || role.equals("C")) {
+				expected.put("forestry:bog_earth", 9);
+				expected.put("minecraft:bucket", 1);
+			}
+			checkInventory(run, NAMES.get(i), expected);
+			Path images = run.resolve(role).resolve("screenshots");
+			for (int step : new int[]{0, 20, 39, 40}) {
+				checkProgress(images.resolve("smelter-" + step + ".png"), step);
+				screenshots++;
+			}
+			if (rejoin) {
+				checkProgress(images.resolve("rejoin-30.png"), 30);
+				screenshots++;
+			} else if (players == 2 && role.equals("B")) {
+				checkProgress(images.resolve("reopen-20.png"), 20);
+				screenshots++;
+			}
+		}
+		System.out.printf("FORESTRY_MULTIPLAYER_VERIFIED players=%d bronze=%s torches=%s screenshots=%d samples=%d%n",
+			players, bronze, torches, screenshots, screenshots * 6);
+	}
+
+	private static String winner(Path run, String race, int players) throws IOException {
+		String role = Files.readString(run.resolve("S-won-" + race)).strip();
+		if (role.length() != 1 || role.charAt(0) < 'A' || role.charAt(0) >= 'A' + players) {
+			throw new AssertionError("Invalid winner for " + race + " [" + role + "]");
+		}
+		return role;
+	}
+
+	private static void checkInventory(Path run, String name, Map<String, Integer> expected) throws IOException {
+		UUID uuid = UUID.nameUUIDFromBytes(("OfflinePlayer:" + name).getBytes(StandardCharsets.UTF_8));
+		Path file = run.resolve("server/mp-world/players/data/" + uuid + ".dat");
+		var player = NbtIo.readCompressed(file, NbtAccounter.create(4 * 1024 * 1024));
+		Map<String, Integer> actual = new TreeMap<>();
+		for (var entry : player.getList("Inventory").orElseThrow()) {
+			CompoundTag stack = (CompoundTag) entry;
+			int count = stack.getInt("count").orElseThrow();
+			if (count <= 0) throw new AssertionError("Invalid stack for " + name + " " + stack);
+			actual.merge(stack.getString("id").orElseThrow(), count, Math::addExact);
+		}
+		if (!actual.equals(expected)) throw new AssertionError(name + " expected " + expected + " saved " + actual);
+		System.out.printf("Saved %s %s %s%n", name, uuid, actual);
+	}
+
+	private static void checkProgress(Path file, int step) throws IOException {
+		if (!Files.isRegularFile(file)) throw new AssertionError("Missing screenshot " + file);
+		var image = ImageIO.read(file.toFile());
+		if (image == null || image.getWidth() != 854 || image.getHeight() != 480) {
+			throw new AssertionError("Expected an 854x480 screenshot at " + file);
+		}
+		int width = step % 40 * 50 / 40;
+		// at GUI scale 2, the centered smelter starts at framebuffer pixel (250, 74)
+		for (int x : new int[]{85, 92, 96, 109, 112, 125}) {
+			int y = x == 96 || x == 109 ? 39 : 46;
+			int shade = image.getRGB(250 + 2 * x + 1, 74 + 2 * y + 1) & 255;
+			boolean filled = switch (x) {
+				case 92, 112 -> shade < 128;
+				case 96, 109 -> shade > 160;
+				default -> shade > 200;
+			};
+			if (filled != (x < 81 + width)) {
+				throw new AssertionError(file + " x=" + x + " y=" + y + " shade=" + shade + " width=" + width);
+			}
+		}
+		System.out.printf("Checked %s width=%d%n", file, width);
+	}
+}

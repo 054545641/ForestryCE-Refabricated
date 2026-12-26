@@ -6,6 +6,7 @@ import os
 import re
 from pathlib import Path
 import shutil
+import socket
 import subprocess
 import time
 from urllib.request import Request, urlopen
@@ -25,6 +26,9 @@ MODULE_ARCHIVE_SUFFIXES = {
     "forestrymail": "-mail",
 }
 PORT = 25579
+PLAYERS = {"A": "FceAlpha", "B": "FceBeta", "C": "FceGamma", "D": "FceDelta"}
+# player count, per-direction delay in ms, loss probability, reconnect during processing
+MULTIPLAYER = {"concurrent": (4, 65, 0.05, False), "pair": (2, 50, 0, False), "rejoin": (2, 120, 0, True)}
 
 
 def digest(path, algorithm="sha256"):
@@ -171,9 +175,9 @@ def instance(manifest, parent, side, mask, optional):
     return game
 
 
-def launch(manifest, side, game, mask):
+def launch(manifest, side, game, mask, *, player="ForestryF3", port=None, extra_jvm=(), size=(1280, 720)):
     arguments = [str(JAVA), "-Xmx2G", "-Dfabric.development=false", "--enable-native-access=ALL-UNNAMED", "--sun-misc-unsafe-memory-access=allow",
-                 "-cp", os.pathsep.join(manifest[f"{side}_classpath"])]
+                 *extra_jvm, "-cp", os.pathsep.join(manifest[f"{side}_classpath"])]
     if side == "client":
         for folder in ("java", "jna", "lwjgl", "netty"):
             (game / "natives" / folder).mkdir(parents=True, exist_ok=True)
@@ -181,9 +185,12 @@ def launch(manifest, side, game, mask):
                       f"-Djava.library.path={game / 'natives/java'}", f"-Dio.netty.native.workdir={game / 'natives/netty'}",
                       f"-Dorg.lwjgl.system.SharedLibraryExtractPath={game / 'natives/lwjgl'}", f"-Djna.tmpdir={game / 'natives/jna'}",
                       "net.fabricmc.loader.impl.launch.knot.KnotClient", "--version", manifest["version"], "--gameDir", str(game),
-                      "--assetsDir", str(CACHE / "fabric-loom/assets"), "--assetIndex", manifest["asset_index"], "--username", "ForestryF3",
-                      "--uuid", str(uuid.UUID(bytes=hashlib.md5(b"OfflinePlayer:ForestryF3").digest(), version=3)), "--accessToken", "0",
-                      "--userType", "legacy", "--quickPlayMultiplayer", f"127.0.0.1:{PORT}", "--width", "1280", "--height", "720"]
+                      "--assetsDir", str(CACHE / "fabric-loom/assets"), "--assetIndex", manifest["asset_index"], "--username", player,
+                      "--uuid", str(uuid.UUID(bytes=hashlib.md5(f"OfflinePlayer:{player}".encode()).digest(), version=3)), "--accessToken", "0",
+                      "--userType", "legacy", "--quickPlayMultiplayer", f"127.0.0.1:{port or PORT}",
+                      "--width", str(size[0]), "--height", str(size[1])]
+        if extra_jvm:
+            arguments += ["--graphicsBackend", "OPENGL"]
     else:
         arguments += ["net.fabricmc.loader.impl.launch.knot.KnotServer", "--nogui"]
     log = game / "console.log"
@@ -292,9 +299,154 @@ def check_log(path):
         raise RuntimeError(f"Release resource or runtime errors in {path}: {errors}")
 
 
+def multiplayer_inputs(args):
+    if not args.eula_from or not args.eula_from.is_file() or "eula=true" not in args.eula_from.read_text().splitlines():
+        raise ValueError("Use --eula-from with an existing user-accepted EULA file")
+    if not args.runtime_manifest.is_file():
+        raise FileNotFoundError("Prepare the Fabric runtime first with test-fabric-release.py runtime")
+    runtime = json.loads(args.runtime_manifest.read_text(encoding="utf-8"))
+    properties = dict(line.split("=", 1) for line in (ROOT / "gradle.properties").read_text().splitlines()
+                      if "=" in line and not line.startswith("#"))
+    version = properties["minecraftVersion"]
+    runtime["version"] = version
+    if not (CACHE / "fabric-loom/assets/indexes" / f"{runtime['asset_index']}.json").is_file():
+        raise ValueError(f"Missing local assets for {args.runtime_manifest}")
+    for side in ("server", "client"):
+        libs = [Path(p) for p in runtime[f"{side}_classpath"]]
+        if not all(p.is_file() for p in libs) or f"fabric-loader-{properties['fabricLoaderVersion']}.jar" not in {p.name for p in libs}:
+            raise ValueError(f"Missing or outdated {side} runtime in {args.runtime_manifest}")
+        game = f"server-{version}.jar" if side == "server" else "minecraft-client.jar"
+        cached = "minecraft-extracted_server.jar" if side == "server" else "minecraft-client.jar"
+        if not any(p.name == game and digest(p) == digest(CACHE / "fabric-loom" / version / cached) for p in libs):
+            raise ValueError(f"Expected Minecraft {version} {side} runtime")
+    build = ROOT / "build/fabric-26.2"
+    isolation = json.loads((build / "reports/f3/isolation.json").read_text())
+    if isolation["status"] != "passed" or {m["modId"] for m in isolation["modules"].values()} != set(MODULES):
+        raise ValueError("Run checkFabricF3 before multiplayer validation")
+    jars = {}
+    for entry in isolation["modules"].values():
+        jar = args.jars_dir / entry["jar"]
+        if digest(jar) != entry["sha256"]:
+            raise ValueError(f"Changed release artifact: {jar}")
+        jars[jar] = entry["sha256"]
+    probe = args.multiplayer_probe or build / "test-tools" / f"forestry-fabric-multiplayer-probe-{properties['forestryVersion']}.jar"
+    api = artifact("net.fabricmc.fabric-api", "fabric-api", properties["fabricApiVersion"])
+    jei = artifact("mezz.jei", f"jei-{version}-fabric", properties["jeiVersion"])
+    config = artifact("net.mezzdev.config", f"mezz_config-{version}-fabric", properties["mezzConfigVersion"])
+    jars.update({p: digest(p) for p in (api, probe)})
+    return runtime, jars, {p: digest(p) for p in (jei, config)}, probe.resolve()
+
+
+def wait_for_players(root, server, clients):
+    deadline = time.monotonic() + 420
+    while time.monotonic() < deadline:
+        if (root / "failed").exists():
+            raise RuntimeError((root / "failed").read_text(encoding="utf-8"))
+        if server.poll() is not None:
+            raise RuntimeError(f"Server exited early with code {server.returncode}")
+        for role, client in clients.items():
+            if client.poll() is not None and (client.returncode or not (root / f"{role}-pass").exists()):
+                raise RuntimeError(f"Client {role} exited without passing, see {root / role / 'console.log'}")
+        if (root / "S-pass").exists() and all(c.returncode == 0 for c in clients.values()):
+            return
+        time.sleep(0.25)
+    raise TimeoutError(f"Multiplayer probes timed out in {root}")
+
+
+def multiplayer_case(args, scenario, root, runtime, jars, optional, probe):
+    from fabric_multiplayer_network import MultiplayerNetwork
+
+    count, delay, loss, reconnect = MULTIPLAYER[scenario]
+    players = list(PLAYERS)[:count]
+    with socket.socket() as reserve:
+        reserve.bind(("127.0.0.1", 0))
+        port = reserve.getsockname()[1]
+    for role in ["server", *players]:
+        mods = root / role / "mods"
+        mods.mkdir(parents=True)
+        for source, expected in (jars | optional if role == "A" else jars).items():
+            target = mods / source.name
+            shutil.copy2(source, target)
+            if digest(target) != expected:
+                raise ValueError(f"Unverified test input: {target}")
+        if role != "server":
+            (mods.parent / "options.txt").write_text(
+                "version:4903\nlang:zh_cn\nguiScale:2\nrenderDistance:3\nsimulationDistance:5\npauseOnLostFocus:false\n"
+                "onboardAccessibility:false\ntutorialStep:none\nskipMultiplayerWarning:true\nmaxFps:60\n"
+                "soundCategory_master:0.0\nenableVsync:false\nfullscreen:false\n", encoding="utf-8")
+    game = root / "server"
+    shutil.copy2(args.eula_from, game / "eula.txt")
+    (game / "server.properties").write_text(
+        f"server-ip=127.0.0.1\nserver-port={port}\nmax-players={count}\nonline-mode=false\nenforce-secure-profile=false\n"
+        "level-name=mp-world\nlevel-type=minecraft:flat\ngenerate-structures=false\ngamemode=survival\n"
+        'generator-settings={"biome":"minecraft:plains","layers":[{"block":"minecraft:bedrock","height":1},'
+        '{"block":"minecraft:dirt","height":2},{"block":"minecraft:grass_block","height":1}],"structure_overrides":[]}\n'
+        "difficulty=peaceful\nspawn-protection=0\nview-distance=3\nsimulation-distance=3\npause-when-empty-seconds=0\n",
+        encoding="utf-8")
+    jvm = ["-XX:ActiveProcessorCount=4", f"-Dmp.dir={root}", f"-Dmp.players={count}", f"-Dmp.delay={delay}",
+           f"-Dmp.rejoin={str(reconnect).lower()}"]
+    network = MultiplayerNetwork(port, players, delay, loss, args.loss_seed)
+    clients = {}
+    server, log = launch(runtime, "server", game, 7, extra_jvm=[*jvm, "-Dmp.role=S"])
+    try:
+        wait(server, lambda: "Done (" in log.read_text(errors="replace"), "dedicated server ready")
+        with network:
+            for role in players:
+                endpoint = network.ports[role]
+                clients[role], _ = launch(runtime, "client", root / role, 7, player=PLAYERS[role], port=endpoint,
+                                          extra_jvm=[*jvm, f"-Dmp.role={role}", f"-Dmp.port={endpoint}"], size=(854, 480))
+            wait_for_players(root, server, clients)
+        command(server, "save-all flush")
+    finally:
+        for client in clients.values():
+            if client.poll() is None:
+                client.kill()
+                client.wait()
+        stop(server)
+        (root / "network.json").write_text(json.dumps(network.stats(), indent=2) + "\n")
+    shutdown = log.read_text(errors="replace").rpartition("Stopping server")[2]
+    if server.returncode or "All dimensions are saved" not in shutdown:
+        raise RuntimeError(f"Unclean server shutdown in {root}")
+    network.verify()
+    if reconnect and network.stats()["players"]["B"]["connections"] < 2:
+        raise AssertionError("Missing the second TCP connection for player B")
+    for role in ["server", *players]:
+        check_log(root / role / "console.log")
+    report = root / "verification.log"
+    with report.open("w", encoding="utf-8") as out:
+        verification = subprocess.run(
+            [str(JAVA), "-cp", os.pathsep.join([str(probe), *runtime["client_classpath"]]),
+             "forestry.fabric.multiplayer.MultiplayerVerification", str(root), str(count), str(reconnect).lower()],
+            cwd=root, stdout=out, stderr=subprocess.STDOUT, timeout=60)
+    if verification.returncode or "FORESTRY_MULTIPLAYER_VERIFIED" not in report.read_text(errors="replace"):
+        raise RuntimeError(f"Saved inventory or screenshot verification failed, see {report}")
+
+
+def multiplayer(args):
+    inputs = multiplayer_inputs(args)
+    root = ROOT / ".local/f3-multiplayer" / str(time.time_ns())
+    root.mkdir(parents=True)
+    results = {}
+    for name in (MULTIPLAYER if args.scenario == "all" else [args.scenario]):
+        case = root / name
+        print(f"Starting multiplayer {name} in {case}", flush=True)
+        results[name] = {"status": "failed", "directory": str(case)}
+        try:
+            multiplayer_case(args, name, case, *inputs)
+            results[name]["status"] = "passed"
+            print(f"FORESTRY_MULTIPLAYER_PASSED {name}", flush=True)
+        finally:
+            (root / "results.json").write_text(json.dumps(results, indent=2) + "\n")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=("prepare", "runtime", "run"))
+    parser.add_argument("action", choices=("prepare", "runtime", "run", "multiplayer"))
+    parser.add_argument("--runtime-manifest", type=Path, default=RUNTIME / "manifest.json")
+    parser.add_argument("--multiplayer-probe", type=Path)
+    parser.add_argument("--jars-dir", type=Path, default=ROOT / "build/fabric-26.2/libs")
+    parser.add_argument("--scenario", choices=["all", *MULTIPLAYER], default="all")
+    parser.add_argument("--loss-seed", type=int, default=262)
     parser.add_argument("--eula-from", type=Path)
     parser.add_argument("--clients", action="store_true")
     parser.add_argument("--append", action="store_true")
@@ -304,5 +456,7 @@ if __name__ == "__main__":
         parser.error("Modules must be masks 0..7")
     if args.action in ("prepare", "runtime"):
         prepare(args.action == "runtime")
+    elif args.action == "multiplayer":
+        multiplayer(args)
     else:
         run(args.eula_from, args.clients, args.modules, args.append)

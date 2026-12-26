@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "forestry_multiplayer_probe",
+  "version": "1.0.0",
+  "name": "Forestry CE - Refabricated: Multiplayer Regression Tests",
+  "environment": "*",
+  "entrypoints": {
+    "server": ["forestry.fabric.multiplayer.MultiplayerServer"],
+    "client": ["forestry.fabric.multiplayer.MultiplayerClient"],
+    "jei_mod_plugin": ["forestry.fabric.multiplayer.JeiCheck"]
+  },
+  "depends": {
+    "fabric-api": "*",
+    "forestry": "*",
+    "forestrybutterflies": "*",
+    "forestryfarms": "*",
+    "forestrymail": "*"
+  }
+}
