@@ -20,6 +20,7 @@ import net.fabricmc.fabric.api.transfer.v1.item.ItemVariant;
 import net.fabricmc.fabric.api.transfer.v1.transaction.Transaction;
 
 import org.jspecify.annotations.Nullable;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -92,8 +93,26 @@ public final class F2ChunkTests {
 			.succeed();
 	}
 
-	// an idle alveary never dirties its chunk from serverTick, so only the change itself can get it saved
+	@GameTest(maxTicks = TIMEOUT) public void chunkSaveWaitsForGenerationAndRunsOnce(GameTestHelper helper) {
+		ServerLevel level = helper.getLevel();
+		ChunkPos site = ChunkPos.containing(helper.absolutePos(BlockPos.ZERO));
+		var holder = level.getChunkSource().chunkMap.getUpdatingChunkIfPresent(site.pack());
+		helper.assertTrue(holder != null && ChunkLifecycle.isFull(level, site), "test chunk is not loaded");
+		List<Boolean> attempts = new ArrayList<>();
 
+		ChunkLifecycle.steps(helper)
+			.run(() -> {
+				// release even if the test fails while the full chunk still has a generation dependency
+				var server = level.getServer();
+				holder.increaseGenerationRefCount();
+				server.schedule(server.wrapRunnable(holder::decreaseGenerationRefCount));
+			})
+			.whenReadyToSave(site, () -> attempts.add(holder.isReadyForSaving()))
+			.run(() -> helper.assertTrue(attempts.equals(List.of(true)), "expected one save after generation, got " + attempts))
+			.succeed();
+	}
+
+	// an idle alveary never dirties its chunk from serverTick, so only the change itself can get it saved
 	@GameTest(maxTicks = TIMEOUT) public void alvearyAutomationChangeSurvivesChunkUnload(GameTestHelper helper) {
 		ServerLevel level = helper.getLevel();
 		ChunkPos site = ChunkLifecycle.isolatedSite(helper);
@@ -106,11 +125,10 @@ public final class F2ChunkTests {
 			.run(() -> run.members = MultiblockTestSupport.buildAlveary(helper, ChunkLifecycle.relative(helper, base)))
 			.await(() -> isAssembled(level, run.members.getFirst()), "alveary did not assemble")
 			.run(() -> MultiblockTestSupport.insertItem(level, run.members, MultiblockTestSupport.ALVEARY_INV_SIZE, ALVEARY_PRODUCT_SLOT, new ItemStack(Items.HONEYCOMB, 7)))
-			// a chunk is not ready to save while its neighbors are still generating
-			.await(() -> {
+			.whenReadyToSave(site, () -> {
 				level.getChunkSource().save(false);
-				return !level.getChunkAt(run.members.getFirst()).isUnsaved();
-			}, "site chunk was never saved before the change")
+				helper.assertFalse(level.getChunkAt(run.members.getFirst()).isUnsaved(), "site chunk was not saved before the change");
+			})
 			.run(() -> {
 				Storage<ItemVariant> handler = ItemStorage.SIDED.find(level, run.members.getLast(), null);
 				helper.assertTrue(handler != null, "alveary exposes no item handler");

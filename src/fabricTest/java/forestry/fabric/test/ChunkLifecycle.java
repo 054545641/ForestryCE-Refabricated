@@ -142,6 +142,15 @@ public final class ChunkLifecycle {
 			return run(() -> this.helper.assertTrue(condition.getAsBoolean(), message));
 		}
 
+		// polling save(false) clears the save cooldown for every visible chunk on every fast test tick
+		public Steps whenReadyToSave(ChunkPos site, Runnable save) {
+			ServerLevel level = this.helper.getLevel();
+			return await(() -> {
+				var holder = level.getChunkSource().chunkMap.getUpdatingChunkIfPresent(site.pack());
+				return holder != null && holder.isReadyForSaving() && isFull(level, site);
+			}, "site did not become ready for saving").run(save);
+		}
+
 		// runs the task once in this tick and once after each of the next ticks level ticks
 		public Steps everyTick(int ticks, Runnable task) {
 			int[] left = new int[1];
