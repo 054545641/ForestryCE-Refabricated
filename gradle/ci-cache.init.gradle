@@ -1,0 +1,14 @@
+// make the reviewed repository available before the Loom plugin resolves its own classpath
+def addSeed = { repositories ->
+    repositories.maven {
+        name = 'FabricCiSeed'
+        url = new File(System.getenv('FORESTRY_CI_MAVEN')).toURI()
+        metadataSources {
+            mavenPom()
+            gradleMetadata()
+        }
+    }
+}
+
+beforeSettings { settings -> addSeed(settings.pluginManagement.repositories) }
+beforeProject { project -> addSeed(project.repositories) }

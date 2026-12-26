@@ -34,6 +34,11 @@ jobs:
       - name: Restore an independently evicted Gradle distribution
         if: steps.setup.outputs.cache-hit == 'true'
         run: bash gradlew --version
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: fabric-ci-cache-manifest
+          path: ${{ runner.temp }}/fabric-ci-cache-manifest.json
+          if-no-files-found: error
 
   build:
     needs: dependencies

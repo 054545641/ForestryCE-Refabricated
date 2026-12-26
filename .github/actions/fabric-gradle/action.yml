@@ -22,20 +22,29 @@ runs:
           gradle.properties
           gradle/fabric-f3-*.gradle
           gradle/loom-artifact-verification.gradle
+          gradle/ci-cache-allowlist.csv
+          gradle/ci-cache.init.gradle
           gradle/verification-metadata.xml
           gradle/wrapper/gradle-wrapper.properties
           .github/actions/fabric-gradle/action.yml
           scripts/ci-gradle-cache.py
     - name: Keep runtime downloads outside the cache
       shell: bash
+      env:
+        CACHE_HIT: ${{ steps.java.outputs.cache-hit }}
       run: |
         seed="$RUNNER_TEMP/fabric-seed/.gradle"
         live="$RUNNER_TEMP/fabric-gradle"
-        mkdir -p "$seed/caches" "$seed/wrapper" "$live"
+        mkdir -p "$seed/wrapper" "$live/init.d"
         ln -s "$seed/wrapper" "$live/wrapper"
         echo "GRADLE_USER_HOME=$live" >> "$GITHUB_ENV"
-        if [[ -d "$seed/caches/modules-2" ]]; then
-          echo "GRADLE_RO_DEP_CACHE=$seed/caches" >> "$GITHUB_ENV"
+        if [[ "$CACHE_HIT" == "true" ]]; then
+          if ! python3 -B scripts/ci-gradle-cache.py --verify; then
+            echo "::warning::Ignoring invalid dependency cache and resolving from upstream"
+            exit 0
+          fi
+          cp gradle/ci-cache.init.gradle "$live/init.d/"
+          echo "FORESTRY_CI_MAVEN=$seed/caches/repo" >> "$GITHUB_ENV"
         fi
     - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6
       with:
