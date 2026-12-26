@@ -6,6 +6,18 @@ def bundledDependencies = configurations.resolvable('bundledDependencyVerificati
     transitive = false
 }
 
+tasks.register('resolveFabricCiDependencies') {
+    group = 'build setup'
+    description = 'Resolves the Fabric CI classpaths without compiling or generating resources.'
+    doLast {
+        ['main', 'butterflies', 'farms', 'mail', 'datagen', 'gametest', 'multiplayerProbe'].each { name ->
+            def sources = sourceSets[name]
+            configurations[sources.compileClasspathConfigurationName].resolve()
+            configurations[sources.runtimeClasspathConfigurationName].resolve()
+        }
+    }
+}
+
 tasks.register('checkFabricF3') {
     group = 'verification'
     description = 'Checks Fabric runtime, optional integrations, explicit client boundaries and all four jars.'

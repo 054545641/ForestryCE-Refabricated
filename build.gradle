@@ -195,6 +195,8 @@ tasks.named('wrapper', Wrapper) {
     distributionType = Wrapper.DistributionType.BIN
     distributionSha256Sum = 'bafc141b619ad6350fd975fc903156dd5c151998cc8b058e8c1044ab5f7b031f'
     networkTimeout = 120000
+    retries = 2
+    retryBackOffMs = 1000
 }
 apply from: 'gradle/fabric-f3-verification.gradle'
 apply from: 'gradle/loom-artifact-verification.gradle'

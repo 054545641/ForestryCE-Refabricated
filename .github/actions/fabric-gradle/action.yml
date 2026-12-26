@@ -1,0 +1,42 @@
+name: Prepare Fabric Gradle dependencies
+description: Restore the wrapper and verified dependency seed without caching the live Gradle home
+outputs:
+  cache-hit:
+    description: Exact match for the dependency cache
+    value: ${{ steps.java.outputs.cache-hit }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+      id: java
+      env:
+        # setup-java caches ~/.gradle/{wrapper,caches} independently of GRADLE_USER_HOME
+        HOME: ${{ runner.temp }}/fabric-seed
+      with:
+        distribution: temurin
+        java-version: '25'
+        cache: gradle
+        cache-dependency-path: |
+          build.gradle
+          settings.gradle
+          gradle.properties
+          gradle/fabric-f3-*.gradle
+          gradle/loom-artifact-verification.gradle
+          gradle/verification-metadata.xml
+          gradle/wrapper/gradle-wrapper.properties
+          .github/actions/fabric-gradle/action.yml
+          scripts/ci-gradle-cache.py
+    - name: Keep runtime downloads outside the cache
+      shell: bash
+      run: |
+        seed="$RUNNER_TEMP/fabric-seed/.gradle"
+        live="$RUNNER_TEMP/fabric-gradle"
+        mkdir -p "$seed/caches" "$seed/wrapper" "$live"
+        ln -s "$seed/wrapper" "$live/wrapper"
+        echo "GRADLE_USER_HOME=$live" >> "$GITHUB_ENV"
+        if [[ -d "$seed/caches/modules-2" ]]; then
+          echo "GRADLE_RO_DEP_CACHE=$seed/caches" >> "$GITHUB_ENV"
+        fi
+    - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6
+      with:
+        cache-provider: external

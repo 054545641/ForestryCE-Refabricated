@@ -10,26 +10,45 @@ on:
 permissions:
   contents: read
 
-cache-mode: none
+cache-mode: read
 
 jobs:
+  dependencies:
+    if: github.ref == 'refs/heads/26.2-fabric' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    cache-mode: write
+    # A cache service outage must not block the actual build or test jobs.
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/fabric-gradle
+        id: setup
+      - name: Seed the wrapper and CI dependencies on a cache miss
+        if: steps.setup.outputs.cache-hit != 'true'
+        run: |
+          bash gradlew resolveFabricCiDependencies --no-daemon -PwithJade=false -PwithJei=false --console=plain
+          python3 scripts/ci-gradle-cache.py
+      - name: Restore an independently evicted Gradle distribution
+        if: steps.setup.outputs.cache-hit == 'true'
+        run: bash gradlew --version
+
   build:
+    needs: dependencies
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
-        with:
-          distribution: temurin
-          java-version: '25'
-      - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6
-        with:
-          # avoid uploading downloaded third-party binaries to GitHub Actions caches
-          cache-disabled: true
+      - uses: ./.github/actions/fabric-gradle
       - name: Build four jars and verify isolation
         run: bash gradlew build gametestClasses stageFabricDistribution -PwithJade=false -PwithJei=false --console=plain
+      - name: Verify dependency cache boundaries
+        run: python3 -B scripts/test_ci_gradle_cache.py
       - name: Test multiplayer resource checks and network simulation
         run: python3 -B -m unittest discover -s scripts -p 'test_fabric_multiplayer_*.py'
       - name: Report generated Minecraft JAR hashes
@@ -49,20 +68,15 @@ jobs:
             build/fabric-26.2/generated/f3-resources/resource-report.json
             build/reports/dependency-verification/
   datagen:
+    needs: dependencies
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
-        with:
-          distribution: temurin
-          java-version: '25'
-      - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6
-        with:
-          # avoid uploading downloaded third-party binaries to GitHub Actions caches
-          cache-disabled: true
+      - uses: ./.github/actions/fabric-gradle
       - name: Native Fabric datagen and deterministic resource diff
         run: bash gradlew checkFabricDatagen -PwithJade=false -PwithJei=false --console=plain
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -71,33 +85,40 @@ jobs:
           name: forestry-fabric-f3-datagen
           path: build/fabric-26.2/reports/f3/datagen.json
   server:
+    needs: dependencies
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        modules: [0, 1, 2, 3, 4, 5, 6, 7]
+        modules: ['0 1 2 3', '4 5 6 7']
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
-        with:
-          distribution: temurin
-          java-version: '25'
-      - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6
-        with:
-          # avoid uploading downloaded third-party binaries to GitHub Actions caches
-          cache-disabled: true
+      - uses: ./.github/actions/fabric-gradle
       - name: Verify installed modules, registration, loot, recipes and component codecs
-        run: bash gradlew runGameTest -PforestryModules=${{ matrix.modules }} -PwithJade=false -PwithJei=false --console=plain
+        shell: bash
+        env:
+          MODULES: ${{ matrix.modules }}
+        run: |
+          # Reuse the same local Loom downloads across isolated test worlds.
+          failed=0
+          for mask in $MODULES; do
+            echo "::group::GameTest modules=$mask"
+            bash gradlew runGameTest -PforestryModules="$mask" -PwithJade=false -PwithJei=false --console=plain || failed=1
+            echo "::endgroup::"
+          done
+          exit "$failed"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: forestry-fabric-f3-server-${{ matrix.modules }}
-          path: run/fabric-26.2/f2-gametest-${{ matrix.modules }}/logs/
+          name: forestry-fabric-f3-server-group-${{ strategy.job-index }}
+          path: run/fabric-26.2/f2-gametest-*/logs/
   dedicated-server:
-    if: vars.MINECRAFT_EULA_ACCEPTED == 'true'
+    needs: dependencies
+    if: ${{ !cancelled() && vars.MINECRAFT_EULA_ACCEPTED == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -108,14 +129,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
-        with:
-          distribution: temurin
-          java-version: '25'
-      - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6
-        with:
-          # avoid uploading downloaded third-party binaries to GitHub Actions caches
-          cache-disabled: true
+      - uses: ./.github/actions/fabric-gradle
       - name: Apply repository owner's explicit EULA consent
         run: |
           mkdir -p run/fabric-26.2/server-${{ matrix.modules }}
