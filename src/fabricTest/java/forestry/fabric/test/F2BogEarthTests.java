@@ -7,6 +7,7 @@ import forestry.core.content.machines.inventory.InventoryCarpenter;
 import forestry.core.content.machines.inventory.InventoryMoistener;
 import forestry.core.content.machines.tiles.TileCarpenter;
 import forestry.core.content.machines.tiles.TileMoistener;
+import forestry.core.content.soil.BlockBogEarth;
 import forestry.core.features.CoreDataComponents;
 import forestry.core.features.CoreTerrain;
 import forestry.core.features.FluidsItems;
@@ -17,6 +18,7 @@ import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.ContainerLevelAccess;
 import net.minecraft.world.inventory.CraftingMenu;
@@ -24,6 +26,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.material.Fluids;
 
 import java.util.List;
@@ -33,6 +36,41 @@ import static forestry.fabric.test.F1RegistrationTests.id;
 import static forestry.fabric.test.F1RegistrationTests.require;
 
 public final class F2BogEarthTests {
+	@GameTest
+	public void moistureUsesWaterInPlantsAndRespectsTheTwoBlockLimit(GameTestHelper test) {
+		var level = test.getLevel();
+		var pos = test.absolutePos(new BlockPos(3, 3, 3));
+		var near = pos.offset(-2, 0, 2);
+		var far = pos.offset(0, 0, 3);
+		var drySlab = Blocks.OAK_SLAB.defaultBlockState();
+		level.setBlock(near.below(), Blocks.DIRT.defaultBlockState(), 2);
+		level.setBlock(far, Blocks.WATER.defaultBlockState(), 2);
+		// Complete each case in a single server tick, before the distant water can spread.
+		for (var source : List.of(Blocks.AIR.defaultBlockState(), drySlab, Blocks.LAVA.defaultBlockState(),
+			Blocks.WATER.defaultBlockState(), drySlab.setValue(BlockStateProperties.WATERLOGGED, true),
+			Blocks.SEAGRASS.defaultBlockState(), Blocks.KELP.defaultBlockState())) {
+			level.setBlock(near, source, 2);
+			level.setBlock(pos, CoreTerrain.BOG_EARTH.defaultState(), 2);
+			boolean wet = source.is(Blocks.WATER) || source.is(Blocks.SEAGRASS) || source.is(Blocks.KELP)
+				|| source.is(Blocks.OAK_SLAB) && source.getValue(BlockStateProperties.WATERLOGGED);
+			var random = RandomSource.create(42);
+			int advances = 0;
+			for (int tick = 0; tick < 1024 && advances < 3; tick++) {
+				var before = level.getBlockState(pos);
+				require(before.isRandomlyTicking(), "Bog Earth must receive random ticks");
+				before.randomTick(level, pos, random);
+				var after = level.getBlockState(pos);
+				if (after == before) continue;
+				advances++;
+				require(wet && (advances == 3 ? after.is(CoreTerrain.PEAT.block())
+					: after.is(CoreTerrain.BOG_EARTH.block()) && after.getValue(BlockBogEarth.MATURITY) == advances),
+					"Unexpected maturation near " + source + " at step " + advances);
+			}
+			require(advances == (wet ? 3 : 0), "Wrong maturation near " + source + ", steps=" + advances);
+		}
+		test.succeed();
+	}
+
 	@GameTest
 	public void craftingConsumesContainersAndReturnsOnlyBuckets(GameTestHelper test) {
 		var level = test.getLevel();

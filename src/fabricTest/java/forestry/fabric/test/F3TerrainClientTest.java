@@ -4,16 +4,25 @@ import forestry.Forestry;
 import forestry.api.arboriculture.ForestryTreeSpecies;
 import forestry.arboriculture.commands.TreeGenHelper;
 import forestry.arboriculture.features.ArboricultureBlocks;
+import forestry.arboriculture.leaves.ForestryLeafType;
 import forestry.arboriculture.wood.ForestryWoodType;
 import forestry.arboriculture.worldgen.ForestryTreeFeature;
 import forestry.arboriculture.worldgen.TreeBlockTypeLog;
+import forestry.core.features.CoreTerrain;
 import forestry.core.platform.util.SpeciesUtil;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LeavesBlock;
+import net.minecraft.world.level.gamerules.GameRules;
+import net.minecraft.world.phys.BlockHitResult;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -29,9 +38,94 @@ public final class F3TerrainClientTest implements FabricClientGameTest {
 			var server = world.getServer();
 			server.runCommand("gamemode survival @a");
 			server.runCommand("fill -15 159 -8 15 159 27 minecraft:grass_block");
+			// Catch the drops in a recess so the player can collect them regardless of their initial velocity.
+			server.runCommand("fill -1 160 1 1 160 3 minecraft:stone");
+			server.runCommand("tp @p 0.5 161 1.5 0 45");
+			server.runOnServer(mc -> {
+				// Only the deliberate random ticks below should mature the soil or grow the kelp.
+				mc.overworld().getGameRules().set(GameRules.RANDOM_TICK_SPEED, 0, mc);
+				var inventory = mc.getPlayerList().getPlayers().getFirst().getInventory();
+				inventory.clearContent();
+				var hoe = new ItemStack(Items.DIAMOND_HOE);
+				hoe.enchant(mc.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(Enchantments.SILK_TOUCH), 1);
+				inventory.setItem(inventory.getSelectedSlot(), hoe);
+			});
+			world.getConnection().waitForChunksRender();
+			context.waitFor(client -> client.gui.screen() == null && client.player.getMainHandItem().isEnchanted());
+			harvest(context, world, false);
+			harvest(context, world, true);
+			matureSoil(context, world);
 			growTrees(context, world);
 		}
 		Forestry.LOGGER.info("FORESTRY_TERRAIN_CLIENT_PASSED");
+	}
+
+	private static void harvest(ClientGameTestContext context, TestSingleplayerContext world, boolean fruit) {
+		var server = world.getServer();
+		var type = ForestryLeafType.OAK;
+		var leaves = fruit ? ArboricultureBlocks.LEAVES_DEFAULT_FRUIT.get(type).block() : ArboricultureBlocks.LEAVES_DEFAULT.get(type).block();
+		var decorative = ArboricultureBlocks.LEAVES_DECORATIVE.get(type).item();
+		var pos = new BlockPos(0, 160, 2);
+		int count = fruit ? 2 : 1;
+		if (fruit) server.runCommand("tp @p 0.5 161 1.5 0 45");
+		server.runOnServer(mc -> mc.overworld().setBlockAndUpdate(pos, leaves.defaultBlockState().setValue(LeavesBlock.PERSISTENT, true)));
+		context.waitFor(client -> client.level.getBlockState(pos).is(leaves) && client.player.blockPosition().equals(pos.north().above()));
+		context.getInput().lookAt(pos);
+		context.waitFor(client -> client.hitResult instanceof BlockHitResult hit && hit.getBlockPos().equals(pos));
+		context.takeScreenshot(fruit ? "terrain-fruit-oak" : "terrain-plain-oak");
+		context.getInput().holdKey(options -> options.keyAttack);
+		try {
+			context.waitFor(client -> client.level.isEmptyBlock(pos), 60);
+		} finally {
+			context.getInput().releaseKey(options -> options.keyAttack);
+		}
+		server.waitFor(mc -> mc.overworld().isEmptyBlock(pos), 60);
+		server.runCommand("tp @p 0.5 160 2.5 0 10");
+		server.waitFor(mc -> {
+			var inventory = mc.getPlayerList().getPlayers().getFirst().getInventory();
+			return inventory.countItem(decorative) == count && (!fruit || inventory.countItem(Items.APPLE) == 1);
+		}, 100);
+		context.waitFor(client -> client.player.getInventory().countItem(decorative) == count
+			&& (!fruit || client.player.getInventory().countItem(Items.APPLE) == 1), 100);
+		Forestry.LOGGER.info("FORESTRY_TERRAIN_SILK_TOUCH leaves={} decorative={} apples={}", leaves, count, fruit ? 1 : 0);
+	}
+
+	private static void matureSoil(ClientGameTestContext context, TestSingleplayerContext world) {
+		var server = world.getServer();
+		var left = new BlockPos(-2, 159, 5);
+		var right = new BlockPos(2, 159, 5);
+		server.runCommand("tp @p 0.5 161 3.5 0 45");
+		server.runOnServer(mc -> {
+			var level = mc.overworld();
+			for (var pos : List.of(left, right)) {
+				level.setBlockAndUpdate(pos, CoreTerrain.BOG_EARTH.defaultState());
+				level.setBlockAndUpdate(pos.south().below(), Blocks.DIRT.defaultBlockState());
+				level.setBlockAndUpdate(pos.south(), (pos.equals(left) ? Blocks.SEAGRASS : Blocks.KELP).defaultBlockState());
+			}
+		});
+		context.waitFor(client -> client.level.getBlockState(left).is(CoreTerrain.BOG_EARTH.block())
+			&& client.level.getBlockState(right).is(CoreTerrain.BOG_EARTH.block())
+			&& client.level.getBlockState(left.south()).is(Blocks.SEAGRASS) && client.level.getBlockState(right.south()).is(Blocks.KELP));
+		context.getInput().lookAt(new BlockPos(0, 159, 5));
+		context.waitTicks(5);
+		context.takeScreenshot("terrain-bog-earth");
+		server.runOnServer(mc -> {
+			var level = mc.overworld();
+			for (var pos : List.of(left, right)) {
+				var random = RandomSource.create(42);
+				int ticks = 0;
+				while (ticks < 1024 && level.getBlockState(pos).is(CoreTerrain.BOG_EARTH.block())) {
+					level.getBlockState(pos).randomTick(level, pos, random);
+					ticks++;
+				}
+				require(level.getBlockState(pos).is(CoreTerrain.PEAT.block()), "Bog Earth failed to mature at " + pos);
+				Forestry.LOGGER.info("FORESTRY_TERRAIN_PEAT source={} ticks={}", level.getBlockState(pos.south()), ticks);
+			}
+		});
+		context.waitFor(client -> client.level.getBlockState(left).is(CoreTerrain.PEAT.block())
+			&& client.level.getBlockState(right).is(CoreTerrain.PEAT.block()));
+		context.waitTicks(5);
+		context.takeScreenshot("terrain-peat");
 	}
 
 	private static void growTrees(ClientGameTestContext context, TestSingleplayerContext world) {

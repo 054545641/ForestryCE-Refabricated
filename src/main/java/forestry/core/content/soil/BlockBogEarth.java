@@ -3,14 +3,13 @@ package forestry.core.content.soil;
 import forestry.core.features.CoreTerrain;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
-import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.IntegerProperty;
 
 /**
@@ -39,7 +38,7 @@ public class BlockBogEarth extends Block {
 
 	@Override
 	protected void randomTick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
-		if (level.isClientSide() || level.getRandom().nextInt(13) != 0) {
+		if (random.nextInt(13) != 0) {
 			return;
 		}
 
@@ -56,10 +55,7 @@ public class BlockBogEarth extends Block {
 
 	private static boolean isMoistened(Level world, BlockPos pos) {
 		for (BlockPos waterPos : BlockPos.betweenClosed(pos.offset(-2, -2, -2), pos.offset(2, 2, 2))) {
-			BlockState blockState = world.getBlockState(waterPos);
-			Block block = blockState.getBlock();
-			// also counts waterlogged blocks (ex. seagrass, waterlogged stairs), not just source water
-			if (block == Blocks.WATER || (blockState.hasProperty(BlockStateProperties.WATERLOGGED) && blockState.getValue(BlockStateProperties.WATERLOGGED))) {
+			if (world.getFluidState(waterPos).is(FluidTags.WATER)) {
 				return true;
 			}
 		}

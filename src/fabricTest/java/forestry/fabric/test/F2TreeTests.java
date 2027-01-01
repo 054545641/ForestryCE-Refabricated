@@ -5,6 +5,7 @@ import forestry.api.arboriculture.ForestryTreeSpecies;
 import forestry.api.arboriculture.genetics.TreeLifeStage;
 import forestry.api.core.genetics.IGenome;
 import forestry.arboriculture.features.ArboricultureBlocks;
+import forestry.arboriculture.leaves.ForestryLeafType;
 import forestry.arboriculture.leaves.LeavesBlockEntity;
 import forestry.arboriculture.sapling.SaplingBlockEntity;
 import forestry.arboriculture.trees.TreeUtil;
@@ -15,17 +16,22 @@ import forestry.arboriculture.worldgen.TreeBlockTypeLog;
 import forestry.core.platform.util.SpeciesUtil;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.NbtOps;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.List;
 import static forestry.fabric.test.F1RegistrationTests.require;
 
 public final class F2TreeTests {
@@ -79,6 +85,44 @@ public final class F2TreeTests {
                 require(ends.size() >= 3 && ends.attempts < limit, id + " failed to grow branches in open space");
             }
         }
+        test.succeed();
+    }
+
+    @GameTest public void defaultLeavesDropDecorativeVariants(GameTestHelper test) {
+        var level = test.getLevel();
+        var pos = test.absolutePos(new BlockPos(2, 2, 2));
+        var shears = new ItemStack(Items.SHEARS);
+        var silk = new ItemStack(Items.DIAMOND_HOE);
+        silk.enchant(level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(Enchantments.SILK_TOUCH), 1);
+        for (var type : ForestryLeafType.values()) {
+            var decorative = ArboricultureBlocks.LEAVES_DECORATIVE.get(type).item();
+            var plain = ArboricultureBlocks.LEAVES_DEFAULT.get(type).block();
+            var fruit = ArboricultureBlocks.LEAVES_DEFAULT_FRUIT.get(type).block();
+            for (Block leaves : List.of(plain, fruit)) {
+                var state = leaves.defaultBlockState();
+                level.setBlock(pos, state, Block.UPDATE_CLIENTS);
+                var cut = Block.getDrops(state, level, pos, null, null, shears);
+                // The shears hook uses the species' preferred stack (vanilla cherry leaves for cherry blossom).
+                var expected = type.getIndividual().getSpecies().getDecorativeLeaves();
+                require(cut.size() == 1 && ItemStack.matches(cut.getFirst(), expected), "Wrong shears drop " + leaves + ": " + cut);
+                var silkDrops = Block.getDrops(state, level, pos, null, null, silk);
+                require(silkDrops.stream().filter(s -> s.is(decorative)).mapToInt(ItemStack::getCount).sum() == 1
+                    && silkDrops.stream().noneMatch(s -> s.is(plain.asItem()) || s.is(fruit.asItem())), "Wrong Silk Touch drop " + leaves + ": " + silkDrops);
+                var ordinary = Block.getDrops(state, level, pos, null, null, ItemStack.EMPTY);
+                require(ordinary.stream().noneMatch(s -> s.is(decorative) || s.is(plain.asItem()) || s.is(fruit.asItem())),
+                    "Ordinary harvest dropped a leaf block " + leaves + ": " + ordinary);
+                if (type == ForestryLeafType.OAK && leaves == fruit) {
+                    require(ordinary.stream().anyMatch(s -> s.is(Items.APPLE)) && silkDrops.stream().anyMatch(s -> s.is(Items.APPLE)),
+                        "Mature oak leaves lost their apples");
+                }
+            }
+        }
+        test.succeed();
+    }
+
+    @GameTest public void untaggedLeavesUseTranslatedName(GameTestHelper test) {
+        var stack = new ItemStack(ArboricultureBlocks.LEAVES.item());
+        require(stack.getHoverName().equals(Component.translatable("for.trees.grammar.leaves.type")), "Wrong generic name " + stack.getHoverName());
         test.succeed();
     }
 
