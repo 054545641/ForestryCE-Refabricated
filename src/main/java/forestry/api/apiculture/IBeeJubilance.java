@@ -1,5 +1,6 @@
 package forestry.api.apiculture;
 
+import java.util.List;
 import java.util.function.Function;
 
 import com.mojang.serialization.Codec;
@@ -8,6 +9,7 @@ import com.mojang.serialization.MapCodec;
 import forestry.api.ForestryRegistries;
 import forestry.api.apiculture.genetics.IBeeSpecies;
 import forestry.api.core.genetics.IGenome;
+import net.minecraft.network.chat.Component;
 
 /**
  * Determines whether a bee species is jubilant in a certain environment.
@@ -34,4 +36,9 @@ public interface IBeeJubilance {
 	 * Jubilant bees can produce their Specialty products.
 	 */
 	boolean isJubilant(IBeeSpecies species, IGenome genome, IBeeHousing housing);
+
+	/** Tooltip lines for the specialty heading on the portable analyzer's production page. */
+	default List<Component> getDescription(IBeeSpecies species) {
+		return List.of();
+	}
 }

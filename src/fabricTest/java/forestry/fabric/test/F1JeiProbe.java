@@ -12,6 +12,7 @@ import forestry.api.core.fluids.FluidUnits;
 import forestry.api.core.fluids.FluidVolume;
 import forestry.api.core.IProduct;
 import forestry.api.core.Product;
+import forestry.core.content.analyzer.PortableAnalyzerScreen;
 import forestry.core.content.machines.recipes.CentrifugeRecipe;
 import forestry.api.core.machines.IForestryRecipe;
 import forestry.api.core.machines.ISmelterRecipe;
@@ -58,6 +59,21 @@ public final class F1JeiProbe implements IModPlugin {
     @Override public void onRuntimeAvailable(IJeiRuntime available) { runtime = available; }
     @Override public void onRuntimeUnavailable() { runtime = null; }
     public static boolean isReady() { return runtime != null; }
+
+    static void checkAnalyzerIngredient(PortableAnalyzerScreen screen, int x, int y, ItemStack expected) {
+        var found = runtime.getScreenHelper().getClickableIngredientUnderMouse(screen, x + 8, y + 8)
+            .filter(ingredient -> ingredient.getTypedIngredient().getItemStack()
+                .filter(stack -> ItemStack.isSameItemSameComponents(stack, expected)).isPresent())
+            .findFirst().orElseThrow(() -> new AssertionError("JEI did not find " + expected));
+        var area = found.getArea();
+        require(area.getX() == x && area.getY() == y && area.getWidth() == 16 && area.getHeight() == 16,
+            "JEI ingredient hitbox is offset from " + expected);
+    }
+
+    static boolean showingAnalyzerRecipes(PortableAnalyzerScreen parent) {
+        var recipes = runtime.getRecipesGui();
+        return Minecraft.getInstance().gui.screen() == recipes && recipes.getParentScreen().orElse(null) == parent;
+    }
 
     @Override
     public void registerAdvanced(IAdvancedRegistration registration) {

@@ -27,6 +27,7 @@ import java.util.List;
 // Portable analyzer
 public class PortableAnalyzerScreen extends GuiForestry<PortableAnalyzerMenu> {
 	private final PortableAnalyzerInventory itemInventory;
+	private List<String> hints = List.of();
 
 	public PortableAnalyzerScreen(PortableAnalyzerMenu container, Inventory playerInv, Component name) {
 		super(Constants.TEXTURE_PATH_GUI + "/portable_analyzer.png", container, playerInv, name, 247, 238);
@@ -143,7 +144,20 @@ public class PortableAnalyzerScreen extends GuiForestry<PortableAnalyzerMenu> {
 	@Override
 	protected void addLedgers() {
 		addErrorLedger(this.itemInventory);
-		addHintLedger(getHints());
+		this.hints = getHints();
+		addHintLedger(this.hints);
+	}
+
+	@Override
+	public void containerTick() {
+		super.containerTick();
+		var hints = getHints();
+		if (!this.hints.equals(hints)) {
+			this.hints = hints;
+			// The error ledger is tracked separately and remains bound to this inventory.
+			this.ledgerManager.clear();
+			addHintLedger(hints);
+		}
 	}
 
 	public List<String> getHints() {

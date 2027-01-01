@@ -36,6 +36,7 @@ import net.minecraft.world.item.ItemStack;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.IntFunction;
 
 public class BeeAnalyzerPlugin implements IAnalyzerPlugin<IBeeSpecies, IBee> {
 	private final Map<ISpecies<?>, ItemStack> iconStacks = GeneticsUtil.getIconStacks(BeeLifeStage.DRONE, SpeciesUtil.BEE_TYPE.get());
@@ -58,28 +59,13 @@ public class BeeAnalyzerPlugin implements IAnalyzerPlugin<IBeeSpecies, IBee> {
 			options.setOnHover((x, y) -> {
 				ArrayList<Component> lines = Lists.newArrayList(Component.literal("Accepts the following:"), Component.literal("#" + type.acceptableFlowers().location()));
 				ArrayList<TextOptions> lineOptions = Lists.newArrayList(null, new TextOptions().setColor(ForestryColors.LIGHT_GRAY));
-				TextOptions gray = new TextOptions().setColor(ForestryColors.GRAY);
-
 				if (net.minecraft.client.Minecraft.getInstance().hasShiftDown()) {
 					ClientLevel level = Minecraft.getInstance().level;
-					level.registryAccess().lookupOrThrow(Registries.BLOCK).get(type.acceptableFlowers()).ifPresent(list -> {
-						int length = list.size();
-						int entries = Math.min(5, length);
-						boolean cycle = length > 5;
-						int offset = cycle ? (int) (level.getGameTime() / 40L) % length : 0;
-
-						for (int i = 0; i < entries; i++) {
-							lines.add(list.get((offset + i) % length).value().getName());
-							lineOptions.add(gray);
-						}
-						if (cycle) {
-							lines.add(Component.literal("..."));
-							lineOptions.add(gray);
-						}
-					});
+					level.registryAccess().lookupOrThrow(Registries.BLOCK).get(type.acceptableFlowers()).ifPresent(list ->
+						addScrollingLines(lines, lineOptions, list.size(), i -> list.get(i).value().getName()));
 				} else {
 					lines.add(Component.translatable(TranslationKeys.HOLD_SHIFT_FOR_DETAILS));
-					lineOptions.add(gray);
+					lineOptions.add(new TextOptions().setColor(ForestryColors.GRAY));
 				}
 
 				graphics.drawTooltip(x, y, lines, lineOptions);
@@ -90,6 +76,34 @@ public class BeeAnalyzerPlugin implements IAnalyzerPlugin<IBeeSpecies, IBee> {
 		}
 
 		return text;
+	}
+
+	private static void addScrollingLines(List<Component> lines, List<TextOptions> styles, int size, IntFunction<Component> line) {
+		var gray = new TextOptions().setColor(ForestryColors.GRAY);
+		int offset = size > 5 ? (int) ((Minecraft.getInstance().level.getGameTime() / 40L) % size) : 0;
+		for (int i = 0; i < Math.min(size, 5); i++) {
+			lines.add(line.apply((offset + i) % size));
+			styles.add(gray);
+		}
+		if (size > 5) {
+			lines.add(Component.literal("…"));
+			styles.add(gray);
+		}
+	}
+
+	private static InteractableTextOptions specialtyOptions(IAnalyzerGraphics<?, ?> graphics, IBeeSpecies species) {
+		var options = new InteractableTextOptions().setColor(ForestryColors.YELLOW);
+		options.setOnHover((x, y) -> {
+			var description = species.getJubilance().getDescription(species);
+			if (description.isEmpty()) return;
+			var lines = Lists.newArrayList(description.getFirst());
+			var styles = new ArrayList<TextOptions>();
+			styles.add(null);
+			addScrollingLines(lines, styles, description.size() - 1, i -> description.get(i + 1));
+			graphics.drawTooltip(x, y, lines, styles);
+			options.setUnderlined(true);
+		});
+		return options;
 	}
 
 	@Override
@@ -149,11 +163,10 @@ public class BeeAnalyzerPlugin implements IAnalyzerPlugin<IBeeSpecies, IBee> {
 
 		// set as haploid to exclude inactive specialties
 		graphics.setHaploid(true);
-		graphics.drawText(Component.translatable("for.gui.beealyzer.specialty").append(Component.literal(":")));
+		graphics.drawText(Component.translatable("for.gui.beealyzer.specialty").append(":"), 0, specialtyOptions(graphics, individual.getSpecies()));
 		graphics.addLineSpacing(1);
 		graphics.drawProductList(ISpecialtyProducer::getSpecialties);
 
-		// 1.7 Forestry used to print the jubilance condition here. should I add it back?
 	}
 
 	@Override

@@ -1,9 +1,11 @@
 package forestry.core.content.machines.recipes.jei;
 
 import forestry.api.modules.ForestryModuleIds;
+import forestry.core.content.analyzer.PortableAnalyzerScreen;
 import forestry.core.platform.client.ClientsideCode;
 import forestry.core.features.FluidsItems;
 import forestry.core.platform.gui.GuiForestry;
+import forestry.core.platform.gui.widgets.ItemStackWidget;
 import forestry.core.platform.gui.widgets.TankWidget;
 import forestry.core.platform.recipes.jei.ForestryRecipeType;
 import forestry.core.platform.util.JeiUtil;
@@ -184,6 +186,14 @@ public class FactoryJeiPlugin implements IModPlugin {
 
 		@Override
 		public Optional<? extends IClickableIngredient<?>> getClickableIngredientUnderMouse(IClickableIngredientFactory factory, GuiForestry<?> guiContainer, double mouseX, double mouseY) {
+			if (guiContainer instanceof PortableAnalyzerScreen analyzer) {
+				int left = analyzer.getGuiLeft();
+				int top = analyzer.getGuiTop();
+				if (analyzer.getWidgetManager().getAtPosition(mouseX - left, mouseY - top) instanceof ItemStackWidget item) {
+					return factory.createBuilder(item.getItemStack())
+						.buildWithArea(left + item.getX(), top + item.getY(), item.getWidth(), item.getHeight());
+				}
+			}
 			TankWidget widget = guiContainer.getTankAtPosition(mouseX, mouseY);
 
 			if (widget == null || widget.getTank() == null) {

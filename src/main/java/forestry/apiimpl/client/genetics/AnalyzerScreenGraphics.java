@@ -14,6 +14,7 @@ import forestry.api.core.genetics.alleles.*;
 import forestry.core.platform.client.ForestryColors;
 import forestry.core.engine.genetics.mutations.EnumMutateChance;
 import forestry.core.platform.gui.GuiUtil;
+import forestry.core.platform.gui.widgets.ItemStackWidget;
 import forestry.core.content.analyzer.PortableAnalyzerScreen;
 import forestry.core.platform.util.GeneticsUtil;
 import forestry.core.platform.util.Translator;
@@ -40,6 +41,7 @@ public class AnalyzerScreenGraphics<S extends ISpecies<I>, I extends IIndividual
 	public static final int COLUMN_1 = 78;
 	public static final int COLUMN_2 = 143;
 
+	private final PortableAnalyzerScreen parent;
 	private final GuiGraphicsExtractor graphics;
 	private final Font font;
 	private final int mouseX;
@@ -53,6 +55,7 @@ public class AnalyzerScreenGraphics<S extends ISpecies<I>, I extends IIndividual
 	private int currentY;
 
 	public AnalyzerScreenGraphics(GuiGraphicsExtractor graphics, PortableAnalyzerScreen parent, int mouseX, int mouseY, I individual) {
+		this.parent = parent;
 		this.graphics = graphics;
 		this.font = parent.getMinecraft().font;
 		this.currentX = parent.getGuiLeft() + 12;
@@ -228,7 +231,7 @@ public class AnalyzerScreenGraphics<S extends ISpecies<I>, I extends IIndividual
 			List<IProduct> activeProducts = getProducts.apply(active);
 			List<IProduct> inactiveProducts = getProducts.apply(inactive);
 			ObjectOpenCustomHashSet<IProduct> products = new ObjectOpenCustomHashSet<>(activeProducts.size(), Product.ITEM_ONLY_STRATEGY);
-			stacks = new ArrayList<>(products.size() + inactiveProducts.size());
+			stacks = new ArrayList<>(activeProducts.size() + inactiveProducts.size());
 
 			for (var product : activeProducts) {
 				products.add(product);
@@ -241,15 +244,16 @@ public class AnalyzerScreenGraphics<S extends ISpecies<I>, I extends IIndividual
 			}
 		}
 
-		// draw the list
-		int x = 0;
-		int y = 0;
+		var widgets = this.parent.getWidgetManager();
+		int x = this.currentX - this.parent.getGuiLeft();
+		int y = this.currentY - this.parent.getGuiTop();
+		int startX = x;
 		for (ItemStack stack : stacks) {
-			drawItemStack(x, y, stack);
-
+			if (stack.isEmpty()) continue;
+			widgets.add(new ItemStackWidget(widgets, x, y, stack));
 			x += 18;
-			if (x > 208) {
-				x = 12;
+			if (x + 16 > 220) {
+				x = startX;
 				y += 18;
 			}
 		}
@@ -266,7 +270,7 @@ public class AnalyzerScreenGraphics<S extends ISpecies<I>, I extends IIndividual
 		if (options != null) {
 			InteractableTextOptions.OnHover hover = options.onHover();
 			if (hover != null) {
-				int maxX = minX + this.font.width(text) - 1;
+				int maxX = minX + this.font.width(text);
 
 				if (minX <= this.mouseX && this.mouseX < maxX) {
 					int maxY = minY + this.font.lineHeight;

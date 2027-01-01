@@ -8,6 +8,7 @@ import forestry.api.core.genetics.capability.IIndividualHandlerItem;
 import forestry.core.content.analyzer.PortableAnalyzerMenu;
 import forestry.core.content.analyzer.PortableAnalyzerScreen;
 import forestry.core.features.CoreDataComponents;
+import forestry.core.platform.config.ForestryConfig;
 import forestry.core.platform.util.SpeciesUtil;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
@@ -107,7 +108,10 @@ public final class F3CreativeAnalyzerClientTest implements FabricClientGameTest 
 
 	private static void checkState(ClientGameTestContext context, TestSingleplayerContext world, boolean creative, int slot, int charges) {
 		world.getServer().waitFor(server -> matches(server.getPlayerList().getPlayers().getFirst(), creative, slot, charges), 80);
-		context.waitFor(client -> client.gui.screen() instanceof PortableAnalyzerScreen screen && matches(client.player, creative, slot, charges), 80);
+		context.waitFor(client -> client.gui.screen() instanceof PortableAnalyzerScreen screen && matches(client.player, creative, slot, charges)
+			&& screen.getHints().isEmpty() == (slot < 0)
+			&& screen.getExtraGuiAreas().stream().anyMatch(area -> area.getX() >= screen.getGuiLeft() + screen.getSizeX())
+				== (slot >= 0 && ForestryConfig.CLIENT.enableHints.get()), 80);
 	}
 
 	private static boolean matches(Player player, boolean creative, int slot, int charges) {
