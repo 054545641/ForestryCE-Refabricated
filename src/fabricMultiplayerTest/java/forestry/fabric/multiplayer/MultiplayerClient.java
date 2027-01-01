@@ -28,7 +28,7 @@ import java.io.File;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public final class MultiplayerClient extends MultiplayerProbe implements ClientModInitializer {
-	private Minecraft client;
+	Minecraft client;
 	private GuiSmelter parent;
 
 	@Override
@@ -37,6 +37,25 @@ public final class MultiplayerClient extends MultiplayerProbe implements ClientM
 		check(ROLES.contains(ROLE), "Unknown client " + ROLE);
 		awaitConnection();
 		signal("joined");
+		if (FEATURES) {
+			features();
+		} else {
+			stations();
+		}
+		awaitServer("finished");
+		delay(10);
+		if (!FEATURES) act("local inventory", () -> verifyInventory(ROLE, client.player));
+		delay(ROLES.indexOf(ROLE) * 10 + 1);
+		disconnect();
+		signal("pass");
+		act("quit", () -> client.stop());
+		ClientTickEvents.END_CLIENT_TICK.register(current -> {
+			client = current;
+			tick();
+		});
+	}
+
+	private void stations() {
 		awaitServer("start");
 		open(SMELTER, ContainerSmelter.class);
 		smelterStep(0);
@@ -62,17 +81,34 @@ public final class MultiplayerClient extends MultiplayerProbe implements ClientM
 
 		apiary();
 		craft();
-		awaitServer("finished");
-		delay(10);
-		act("local inventory", () -> verifyInventory(ROLE, client.player));
-		delay(ROLES.indexOf(ROLE) * 10 + 1);
-		disconnect();
-		signal("pass");
-		act("quit", () -> client.stop());
-		ClientTickEvents.END_CLIENT_TICK.register(current -> {
-			client = current;
-			tick();
-		});
+	}
+
+	private void features() {
+		awaitServer("models-start");
+		ModelClient.queue(this);
+		WorldClient.queue(this);
+		awaitServer("analyzers");
+		AnalyzerClient.analyze(this, false);
+		signal("analyzed");
+		if (ROLE.equals("B")) {
+			// Disconnect without first closing the menu or extracting the specimen.
+			rejoin();
+		} else {
+			awaitServer("offline");
+			act("peer offline", () -> check(AnalyzerChecks.matches(ROLE, client.player), "Lost A's menu while B was offline"));
+			signal("still-open");
+			awaitServer("returned");
+			act("peer back", () -> check(AnalyzerChecks.matches(ROLE, client.player), "Changed A's menu after B returned"));
+			closeMenu();
+		}
+		awaitServer("reopen");
+		await("saved handheld", () -> AnalyzerChecks.saved(ROLE, client.player));
+		AnalyzerClient.analyze(this, true);
+		signal("reopened");
+		awaitServer("close-analyzers");
+		closeMenu();
+		await("final handheld", () -> AnalyzerChecks.saved(ROLE, client.player));
+		signal("saved");
 	}
 
 	@Override
@@ -104,16 +140,7 @@ public final class MultiplayerClient extends MultiplayerProbe implements ClientM
 
 	private void reconnect() {
 		if (ROLE.equals("B")) {
-			awaitServer("leave");
-			disconnect();
-			act("return to title", () -> client.gui.setScreen(new TitleScreen()));
-			awaitServer("reconnect");
-			act("rejoin", () -> {
-				String host = "127.0.0.1:" + Integer.getInteger("mp.port");
-				ConnectScreen.startConnecting(client.gui.screen(), client, ServerAddress.parseString(host),
-					new ServerData("localhost", host, ServerData.Type.OTHER), false, null);
-			});
-			awaitConnection();
+			rejoin();
 			open(SMELTER, ContainerSmelter.class);
 		}
 		await("resync after rejoin", () -> smelter(menu(), 30));
@@ -121,7 +148,20 @@ public final class MultiplayerClient extends MultiplayerProbe implements ClientM
 		signal("step30");
 	}
 
-	private AbstractContainerMenu menu() {
+	private void rejoin() {
+		awaitServer("leave");
+		disconnect();
+		act("return to title", () -> client.gui.setScreen(new TitleScreen()));
+		awaitServer("reconnect");
+		act("rejoin", () -> {
+			String host = "127.0.0.1:" + Integer.getInteger("mp.port");
+			ConnectScreen.startConnecting(client.gui.screen(), client, ServerAddress.parseString(host),
+				new ServerData("localhost", host, ServerData.Type.OTHER), false, null);
+		});
+		awaitConnection();
+	}
+
+	AbstractContainerMenu menu() {
 		return client.player.containerMenu;
 	}
 
@@ -136,12 +176,12 @@ public final class MultiplayerClient extends MultiplayerProbe implements ClientM
 		await("open " + type.getSimpleName(), () -> client.gui.screen() != null && type.isInstance(menu()));
 	}
 
-	private void closeMenu() {
+	void closeMenu() {
 		act("close", () -> client.player.closeContainer());
 		await("closed", () -> client.gui.screen() == null && menu() == client.player.inventoryMenu);
 	}
 
-	private void screenshot(String name) {
+	void screenshot(String name) {
 		// several catch-up ticks can run before the first frame of a newly opened menu
 		var frames = new AtomicInteger();
 		act("observe " + name, () -> ScreenEvents.afterExtract(client.gui.screen()).register(
@@ -154,7 +194,7 @@ public final class MultiplayerClient extends MultiplayerProbe implements ClientM
 		await("saved " + name, () -> new File(client.gameDirectory, "screenshots/" + name + ".png").isFile());
 	}
 
-	private void click(int slot) {
+	void click(int slot) {
 		client.gameMode.handleContainerInput(menu().containerId, slot, 0, ContainerInput.PICKUP, client.player);
 	}
 

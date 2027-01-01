@@ -48,6 +48,7 @@ abstract class MultiplayerProbe {
 	static final String ROLE = System.getProperty("mp.role");
 	static final int DELAY_MS = Integer.getInteger("mp.delay");
 	static final boolean REJOIN = Boolean.getBoolean("mp.rejoin");
+	static final boolean FEATURES = Boolean.getBoolean("mp.features");
 	private static final Path DIRECTORY = Path.of(System.getProperty("mp.dir"));
 
 	enum Race {
@@ -133,6 +134,7 @@ abstract class MultiplayerProbe {
 		check(!loader.isDevelopmentEnvironment(), "Expected release JARs");
 		check(loader.isModLoaded("jei") == ROLE.equals("A"), "Only player A should have JEI");
 		check(ROLES.size() == 2 || ROLES.size() == 4 || ROLES.size() == 6, "Expected two, four or six players");
+		check(!FEATURES || (ROLES.size() == 2 && REJOIN), "Feature checks require two players and reconnection");
 		check(ROUNDS >= 1 && ROUNDS <= 16, "Torch rounds must fit in one stack per player");
 		for (String mod : List.of("forestry", "forestryfarms", "forestrybutterflies", "forestrymail")) {
 			var paths = loader.getModContainer(mod).orElseThrow().getOrigin().getPaths();

@@ -39,6 +39,7 @@ class Scenario(NamedTuple):
     jitter_ms: int = 0
     burst_rate: float = 0
     burst_length: int = 0
+    features: bool = False
 
 
 MULTIPLAYER = {
@@ -48,6 +49,7 @@ MULTIPLAYER = {
     "burst": Scenario((2,), 60, burst_rate=.04, burst_length=4),
     "pair": Scenario((2,), 50),
     "rejoin": Scenario((2,), 120, rejoin=True),
+    "features": Scenario((2,), 90, rejoin=True, jitter_ms=15, features=True),
 }
 
 
@@ -399,6 +401,10 @@ def multiplayer_case(args, scenario, count, rounds, root, runtime, jars, optiona
                 "soundCategory_master:0.0\nenableVsync:false\nfullscreen:false\n", encoding="utf-8")
     game = root / "server"
     shutil.copy2(args.eula_from, game / "eula.txt")
+    if scenario.features:
+        config = game / "mp-world/serverconfig/forestry-server.json"
+        config.parent.mkdir(parents=True)
+        config.write_text(json.dumps({"bog_earth_maturation_chance": 1}) + "\n", encoding="utf-8")
     (game / "server.properties").write_text(
         f"server-ip=127.0.0.1\nserver-port={port}\nmax-players={count}\nonline-mode=false\nenforce-secure-profile=false\n"
         "level-name=mp-world\nlevel-type=minecraft:flat\ngenerate-structures=false\ngamemode=survival\n"
@@ -408,7 +414,7 @@ def multiplayer_case(args, scenario, count, rounds, root, runtime, jars, optiona
         encoding="utf-8")
     jvm = [f"-XX:ActiveProcessorCount={2 if count > 4 else 4}", f"-Dmp.dir={root}",
            f"-Dmp.players={count}", f"-Dmp.delay={delay}", f"-Dmp.rounds={rounds}",
-           f"-Dmp.rejoin={str(reconnect).lower()}"]
+           f"-Dmp.rejoin={str(reconnect).lower()}", f"-Dmp.features={str(scenario.features).lower()}"]
     network = MultiplayerNetwork(port, players, delay, scenario.loss_rate, args.loss_seed,
                                  jitter_ms=scenario.jitter_ms, burst_rate=scenario.burst_rate,
                                  burst_length=scenario.burst_length)
@@ -442,7 +448,8 @@ def multiplayer_case(args, scenario, count, rounds, root, runtime, jars, optiona
     with report.open("w", encoding="utf-8") as out:
         verification = subprocess.run(
             [str(JAVA), "-cp", os.pathsep.join([str(probe), *runtime["client_classpath"]]),
-             "forestry.fabric.multiplayer.MultiplayerVerification", str(root), str(count), str(reconnect).lower(), str(rounds)],
+             "forestry.fabric.multiplayer.MultiplayerVerification", str(root), str(count), str(reconnect).lower(), str(rounds),
+             str(scenario.features).lower()],
             cwd=root, stdout=out, stderr=subprocess.STDOUT, timeout=60)
     if verification.returncode or "FORESTRY_MULTIPLAYER_VERIFIED" not in report.read_text(errors="replace"):
         raise RuntimeError(f"Saved inventory or screenshot verification failed, see {report}")

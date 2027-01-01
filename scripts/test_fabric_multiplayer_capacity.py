@@ -58,13 +58,22 @@ class CapacityTest(unittest.TestCase):
         self.launch.assert_not_called()
 
     def test_four_player_fallback_then_recheck_between_cases(self):
-        self.measure.side_effect = [HOST | {"cpus": 8}, HOST | {"memory_bytes": 4 << 30}] + [HOST] * 4
+        self.measure.side_effect = [HOST | {"cpus": 8}, HOST | {"memory_bytes": 4 << 30}] + [HOST] * (len(release.MULTIPLAYER) - 2)
         result = self.run_suite()
         self.assertEqual(result["stress"]["players"], 4)
         self.assertEqual(result["concurrent"]["status"], "skipped")
         self.assertEqual(result["pair"]["status"], "passed")
         self.assertEqual(self.measure.call_count, len(result))
         self.assertEqual(self.launch.call_count, len(result) - 1)
+
+    def test_feature_pair_exercises_reconnect_and_variable_delay(self):
+        result = self.run_suite("features", limit=2)
+        self.assertEqual(result["features"]["players"], 2)
+        scenario = self.launch.call_args.args[1]
+        self.assertTrue(scenario.features and scenario.rejoin)
+        self.assertGreater(scenario.delay_ms, scenario.jitter_ms)
+        self.assertGreater(scenario.jitter_ms, 0)
+        self.assertFalse(release.MULTIPLAYER["rejoin"].features)
 
     def test_player_cap_never_forces_expensive_scenarios(self):
         result = self.run_suite(limit=2)

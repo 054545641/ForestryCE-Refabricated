@@ -1,10 +1,12 @@
 package forestry.fabric.multiplayer;
 
 import forestry.api.core.machines.ISmelterRecipe;
+import forestry.core.content.analyzer.PortableAnalyzerScreen;
 import forestry.core.content.machines.gui.GuiSmelter;
 import forestry.core.platform.recipes.jei.ForestryRecipeType;
 import mezz.jei.api.IModPlugin;
 import mezz.jei.api.gui.ingredient.IRecipeSlotsView;
+import mezz.jei.api.recipe.RecipeIngredientRole;
 import mezz.jei.api.recipe.category.IRecipeCategory;
 import mezz.jei.api.recipe.category.extensions.IRecipeCategoryDecorator;
 import mezz.jei.api.registration.IAdvancedRegistration;
@@ -12,6 +14,7 @@ import mezz.jei.api.runtime.IJeiRuntime;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.ItemStack;
 
 public final class JeiCheck implements IModPlugin {
 	private static IJeiRuntime runtime;
@@ -21,6 +24,25 @@ public final class JeiCheck implements IModPlugin {
 	@Override public void onRuntimeAvailable(IJeiRuntime current) { runtime = current; }
 	@Override public void onRuntimeUnavailable() { runtime = null; drewSmelter = false; }
 	public static boolean ready() { return runtime != null; }
+
+	static void analyzer(PortableAnalyzerScreen screen, int x, int y, ItemStack expected, boolean uses) {
+		var hit = runtime.getScreenHelper().getClickableIngredientUnderMouse(screen, x + 8, y + 8)
+			.filter(ingredient -> ingredient.getTypedIngredient().getItemStack()
+				.filter(stack -> ItemStack.isSameItemSameComponents(stack, expected)).isPresent())
+			.findFirst().orElseThrow(() -> new AssertionError("Missing JEI ingredient " + expected));
+		var area = hit.getArea();
+		if (area.getX() != x || area.getY() != y || area.getWidth() != 16 || area.getHeight() != 16) {
+			throw new AssertionError("Incorrect JEI area for " + expected + " at " + area);
+		}
+		var focus = runtime.getJeiHelpers().getFocusFactory().createFocus(
+			uses ? RecipeIngredientRole.INPUT : RecipeIngredientRole.OUTPUT, hit.getTypedIngredient());
+		runtime.getRecipesGui().show(focus);
+	}
+
+	static boolean shown(Minecraft mc, PortableAnalyzerScreen screen) {
+		return ready() && mc.gui.screen() == runtime.getRecipesGui()
+			&& runtime.getRecipesGui().getParentScreen().orElse(null) == screen;
+	}
 
 	@Override
 	public void registerAdvanced(IAdvancedRegistration registration) {

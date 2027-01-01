@@ -40,7 +40,7 @@ function Invoke-F3Check([string]$Name, [string[]]$GradleArguments, [string[]]$Ma
     $entry = [ordered]@{ name = $Name; arguments = $arguments; passed = $true; log = $log; sha256 = (Get-FileHash -LiteralPath $log -Algorithm SHA256).Hash.ToLowerInvariant() }
     if ($Name -eq 'multiplayer') {
         $cases = [ordered]@{}
-        foreach ($case in 'pair', 'rejoin', 'concurrent', 'jitter', 'burst', 'stress') {
+        foreach ($case in 'pair', 'rejoin', 'concurrent', 'jitter', 'burst', 'stress', 'features') {
             $outcome = [regex]::Matches($text, "(?m)^FORESTRY_MULTIPLAYER_(PASSED|SKIPPED) $case\b[^\r\n]*")
             if ($outcome.Count -ne 1) { throw "Missing or duplicate multiplayer result for $case" }
             $cases[$case] = $outcome[0].Groups[1].Value.ToLowerInvariant()

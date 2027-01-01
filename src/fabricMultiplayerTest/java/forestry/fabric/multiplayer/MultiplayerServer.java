@@ -22,7 +22,7 @@ import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 public final class MultiplayerServer extends MultiplayerProbe implements DedicatedServerModInitializer {
-	private MinecraftServer server;
+	MinecraftServer server;
 	private TileSmelter machine;
 	private WorktableTile table;
 	private UUID reconnectingPlayer;
@@ -33,6 +33,22 @@ public final class MultiplayerServer extends MultiplayerProbe implements Dedicat
 		check(ROLE.equals("S"), "Expected server role");
 		awaitClients("joined");
 		await("players online", () -> allPlayers(player -> true));
+		if (FEATURES) {
+			FeatureServer.queue(this);
+		} else {
+			stations();
+		}
+		signal("finished");
+		awaitClients("pass");
+		await("players disconnected", () -> server.getPlayerList().getPlayers().isEmpty());
+		signal("pass");
+		ServerTickEvents.END_SERVER_TICK.register(current -> {
+			server = current;
+			tick();
+		});
+	}
+
+	private void stations() {
 		act("prepare stations", this::prepare);
 		delay(15);
 		signal("start");
@@ -78,22 +94,13 @@ public final class MultiplayerServer extends MultiplayerProbe implements Dedicat
 		closeMenus("grid");
 
 		act("verify inventories", () -> ROLES.forEach(role -> verifyInventory(role, player(role))));
-		signal("finished");
-		awaitClients("pass");
-		await("players disconnected", () -> server.getPlayerList().getPlayers().isEmpty());
-		signal("pass");
-
-		ServerTickEvents.END_SERVER_TICK.register(current -> {
-			server = current;
-			tick();
-		});
 	}
 
-	private ServerPlayer player(String role) {
+	ServerPlayer player(String role) {
 		return server.getPlayerList().getPlayerByName(username(role));
 	}
 
-	private boolean allPlayers(Predicate<ServerPlayer> condition) {
+	boolean allPlayers(Predicate<ServerPlayer> condition) {
 		return server.getPlayerList().getPlayers().size() == ROLES.size()
 			&& ROLES.stream().allMatch(role -> player(role) != null && condition.test(player(role)));
 	}
@@ -103,11 +110,21 @@ public final class MultiplayerServer extends MultiplayerProbe implements Dedicat
 		return ROLES.stream().map(role -> state(player(role))).collect(Collectors.joining(" | "));
 	}
 
-	private void prepare() {
+	void preparePlatform() {
 		var level = server.overworld();
 		for (BlockPos pos : BlockPos.betweenClosed(-5, 99, -5, 5, 103, 5)) {
 			level.setBlockAndUpdate(pos, (pos.getY() == 99 ? Blocks.STONE : Blocks.AIR).defaultBlockState());
 		}
+		for (int i = 0; i < ROLES.size(); i++) {
+			var player = player(ROLES.get(i));
+			player.teleportTo(level, i % 2 == 0 ? -.35 : 1.35, 100, .5 + i / 2, Set.of(), 0f, 15f, false);
+			player.getInventory().clearContent();
+		}
+	}
+
+	private void prepare() {
+		preparePlatform();
+		var level = server.overworld();
 		level.setBlockAndUpdate(SMELTER, BuiltInRegistries.BLOCK.getValue(id("smelter")).defaultBlockState());
 		level.setBlockAndUpdate(WORKTABLE, WorktableBlocks.WORKTABLE.defaultState());
 		level.setBlockAndUpdate(APIARY, BuiltInRegistries.BLOCK.getValue(id("apiary")).defaultBlockState());
@@ -128,9 +145,7 @@ public final class MultiplayerServer extends MultiplayerProbe implements Dedicat
 		for (int index = 0; index < ROLES.size(); index++) {
 			String role = ROLES.get(index);
 			var player = player(role);
-			player.teleportTo(level, index % 2 == 0 ? -.35 : 1.35, 100, .5 + index / 2, Set.of(), 0f, 15f, false);
 			var inventory = player.getInventory();
-			inventory.clearContent();
 			if (index < 2) {
 				inventory.setItem(FRAME_INVENTORY_SLOT, new ItemStack(item(index == 0 ? "impregnated_frame" : "proven_frame")));
 			}

@@ -25,6 +25,11 @@ public final class MultiplayerVerification {
 		boolean rejoin = Boolean.parseBoolean(args[2]);
 		int rounds = args.length > 3 ? Integer.parseInt(args[3]) : 1;
 		if (rounds < 1 || rounds > 16) throw new IllegalArgumentException("Expected 1 to 16 torch rounds");
+		if (args.length > 4 && Boolean.parseBoolean(args[4])) {
+			if (players != 2 || !rejoin) throw new AssertionError("Expected a feature pair with reconnect");
+			checkFeatures(run);
+			return;
+		}
 		String bronze = winner(run, "bronze", players);
 		List<String> torches = new ArrayList<>();
 		for (int round = 1; round <= rounds; round++) {
@@ -68,10 +73,53 @@ public final class MultiplayerVerification {
 		return role;
 	}
 
-	private static void checkInventory(Path run, String name, Map<String, Integer> expected) throws IOException {
+	private static CompoundTag playerData(Path run, String name) throws IOException {
 		UUID uuid = UUID.nameUUIDFromBytes(("OfflinePlayer:" + name).getBytes(StandardCharsets.UTF_8));
 		Path file = run.resolve("server/mp-world/players/data/" + uuid + ".dat");
-		var player = NbtIo.readCompressed(file, NbtAccounter.create(4 * 1024 * 1024));
+		return NbtIo.readCompressed(file, NbtAccounter.create(4 * 1024 * 1024));
+	}
+
+	private static void checkFeatures(Path run) throws IOException {
+		int screenshots = 0;
+		for (String role : List.of("A", "B")) {
+			boolean ordinary = role.equals("A");
+			var player = playerData(run, NAMES.get(ordinary ? 0 : 1));
+			var inventory = player.getListOrEmpty("Inventory");
+			var equipment = player.getCompoundOrEmpty("equipment");
+			var expected = NbtIo.readCompressed(run.resolve("S-analyzer-" + role + ".dat"), NbtAccounter.create(1024 * 1024));
+			if (!expected.getStringOr("id", "").equals(ordinary ? "forestry:portable_analyzer" : "forestry:creative_portable_analyzer")) {
+				throw new AssertionError("Incorrect pre-disconnect item for " + role);
+			}
+			CompoundTag actual;
+			if (!ordinary && equipment.contains("offhand")) {
+				if (!inventory.isEmpty()) throw new AssertionError("Unexpected extra items for B " + inventory);
+				actual = equipment.getCompoundOrEmpty("offhand");
+			} else {
+				if (inventory.size() != 1) throw new AssertionError("Unexpected inventory for " + role + " " + inventory);
+				actual = inventory.getCompoundOrEmpty(0).copy();
+				if (actual.getByte("Slot").orElseThrow() != (ordinary ? 0 : -106)) throw new AssertionError("Wrong slot " + actual);
+				actual.remove("Slot");
+			}
+			if (!actual.equals(expected)) throw new AssertionError("Changed analyzer " + role + " expected=" + expected + " saved=" + actual);
+			var images = new ArrayList<>(List.of("models-builtin", "models-override", "models-restored", "terrain-peat",
+				"backpack-tags-error", "backpack-tags-repaired", "analyzer-open", "analyzer-reopen"));
+			if (ordinary) images.addAll(List.of("analyzer-jei-recipes", "analyzer-jei-uses"));
+			for (String name : images) {
+				var image = screenshot(run.resolve(role).resolve("screenshots/" + name + ".png"));
+				if (name.equals("analyzer-open") || name.equals("analyzer-reopen")) {
+					// At scale two the analyzer starts at GUI coordinate (90, 1).
+					int rgb = image.getRGB(201, 27);
+					if (((rgb >> 16 & 255) < (rgb >> 8 & 255)) != ordinary) throw new AssertionError("Wrong analyzer background for " + role);
+				}
+				screenshots++;
+			}
+			System.out.println("Saved analyzer identical to pre-disconnect stack for " + role);
+		}
+		System.out.printf("FORESTRY_MULTIPLAYER_VERIFIED players=2 scenario=features saved=2 screenshots=%d%n", screenshots);
+	}
+
+	private static void checkInventory(Path run, String name, Map<String, Integer> expected) throws IOException {
+		var player = playerData(run, name);
 		Map<String, Integer> actual = new TreeMap<>();
 		for (var entry : player.getList("Inventory").orElseThrow()) {
 			CompoundTag stack = (CompoundTag) entry;
@@ -80,15 +128,20 @@ public final class MultiplayerVerification {
 			actual.merge(stack.getString("id").orElseThrow(), count, Math::addExact);
 		}
 		if (!actual.equals(expected)) throw new AssertionError(name + " expected " + expected + " saved " + actual);
-		System.out.printf("Saved %s %s %s%n", name, uuid, actual);
+		System.out.printf("Saved %s %s%n", name, actual);
 	}
 
-	private static void checkProgress(Path file, int step) throws IOException {
+	private static java.awt.image.BufferedImage screenshot(Path file) throws IOException {
 		if (!Files.isRegularFile(file)) throw new AssertionError("Missing screenshot " + file);
 		var image = ImageIO.read(file.toFile());
 		if (image == null || image.getWidth() != 854 || image.getHeight() != 480) {
 			throw new AssertionError("Expected an 854x480 screenshot at " + file);
 		}
+		return image;
+	}
+
+	private static void checkProgress(Path file, int step) throws IOException {
+		var image = screenshot(file);
 		int width = step % 40 * 50 / 40;
 		// at GUI scale 2, the centered smelter starts at framebuffer pixel (250, 74)
 		for (int x : new int[]{85, 92, 96, 109, 112, 125}) {
