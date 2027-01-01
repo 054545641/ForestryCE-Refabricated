@@ -3,6 +3,7 @@ package forestry.apiculture;
 import forestry.api.modules.ForestryModuleIds;
 import forestry.apiculture.features.*;
 import forestry.apiculture.alveary.multiblock.*;
+import forestry.core.platform.item.ItemForestry;
 import forestry.core.platform.registration.ModFeatureRegistry;
 import net.fabricmc.fabric.api.transfer.v1.item.ItemStorage;
 import net.fabricmc.fabric.api.transfer.v1.fluid.FluidStorage;
@@ -22,6 +23,8 @@ public final class ApicultureFabric {
         items.add(registry.item(forestry.apiculture.apiarist.ItemSmoker::new, "bee_smoker"));
         items.add(registry.item(forestry.apiculture.bees.ItemAmbrosia::new, "ambrosia"));
         items.add(registry.item(properties -> new forestry.core.platform.item.ItemForestryFood(8, 0.6f, properties), "honeyed_slice"));
+        items.add(registry.item(ItemForestry::new, "honey_drop"));
+        items.add(registry.item(ItemForestry::new, "honeydew"));
         for (String id : List.of("experience_drop", "magmatic_drop", "amber_drone_fossil")) items.add(registry.item(net.minecraft.world.item.Item::new, id));
         for (var propolis : forestry.apiculture.bees.EnumPropolis.values()) items.add(registry.item(properties ->
             new forestry.apiculture.bees.PropolisItem(propolis, properties), propolis == forestry.apiculture.bees.EnumPropolis.NORMAL ? "propolis" : propolis.getSerializedName() + "_propolis"));

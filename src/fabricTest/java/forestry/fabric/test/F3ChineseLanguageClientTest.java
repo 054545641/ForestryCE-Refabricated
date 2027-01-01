@@ -43,6 +43,7 @@ public final class F3ChineseLanguageClientTest implements FabricClientGameTest {
 				require(expected.equals(tokens(translation)), "Broken translation arguments or link in " + key);
 			});
 			Map.of(
+				"item.forestry.creative_portable_analyzer", "创造便携式分析仪",
 				"block.forestry.smelter", "熔炼机",
 				"block.forestry.balsa_fireproof_slab", "抗燃轻木台阶",
 				"block.forestry.balsa_default_leaves_fruit", "结果的轻木树叶",

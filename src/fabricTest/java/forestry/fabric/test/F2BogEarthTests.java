@@ -11,6 +11,8 @@ import forestry.core.content.soil.BlockBogEarth;
 import forestry.core.features.CoreDataComponents;
 import forestry.core.features.CoreTerrain;
 import forestry.core.features.FluidsItems;
+import forestry.core.platform.config.ConfigSpec;
+import forestry.core.platform.config.ForestryConfig;
 import forestry.core.platform.item.FluidContainerType;
 import forestry.core.platform.util.RecipeUtils;
 import net.fabricmc.fabric.api.entity.FakePlayer;
@@ -28,7 +30,10 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.material.Fluids;
+import net.minecraft.world.level.storage.LevelResource;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.util.List;
 import java.util.UUID;
 
@@ -36,6 +41,88 @@ import static forestry.fabric.test.F1RegistrationTests.id;
 import static forestry.fabric.test.F1RegistrationTests.require;
 
 public final class F2BogEarthTests {
+	@GameTest
+	public void maturationConfigIsWorldScoped(GameTestHelper test) throws IOException {
+		var pair = new ConfigSpec.Builder().configure(ForestryConfig.Server::new);
+		var spec = pair.getRight();
+		var chance = pair.getLeft().bogEarthMaturationChance;
+		var key = "bog_earth_maturation_chance";
+		require(chance.get() == 13, "Default Bog Earth chance must be 1 in 13");
+		var dir = Files.createTempDirectory(test.getLevel().getServer().getWorldPath(LevelResource.ROOT), "bog-earth-config-");
+		var template = dir.resolve("server.json");
+		var worldA = dir.resolve("a.json");
+		var worldB = dir.resolve("b.json");
+		var legacy = dir.resolve("a.toml");
+		try {
+			Files.writeString(template, "{\"bog_earth_maturation_chance\":1000000}");
+			Files.writeString(legacy, "bog_earth_maturation_chance = 1\n");
+			spec.loadWorld(template, worldA, legacy);
+			require(chance.get() == 1, "Legacy TOML did not seed world A");
+			Files.delete(legacy);
+			spec.loadWorld(template, worldB, null);
+			require(chance.get() == 1_000_000, "World B must use the installation template");
+			spec.loadWorld(template, worldA, null);
+			require(chance.get() == 1, "World A did not persist the migrated setting");
+			for (String value : List.of("0", "-1", "1000001", "1.5", "4294967297", "\"1\"", "null")) {
+				Files.writeString(worldB, "{\"spawn_tin_ore\":false,\"bog_earth_maturation_chance\":" + value + "}");
+				try {
+					spec.loadWorld(template, worldB, null);
+					throw new AssertionError("Accepted invalid Bog Earth chance " + value);
+				} catch (IllegalArgumentException | ArithmeticException expected) {
+					require(chance.get() == 1 && pair.getLeft().spawnTinOre.get(), "Invalid configuration partially applied");
+				}
+			}
+			Files.writeString(worldB, "{\"spawn_tin_ore\":false}");
+			spec.loadWorld(template, worldB, null);
+			require(chance.get() == 13 && !pair.getLeft().spawnTinOre.get(), "Existing world must retain its other settings and the old maturation rate");
+			require(spec.snapshot().get(key).getAsInt() == 13, "Local snapshot omitted the maturation rate");
+			var wire = ForestryConfig.serverSnapshot();
+			require(!wire.has(key), "Server-only maturation must not change the v2 packet");
+			ForestryConfig.validateServerSnapshot(wire);
+			wire.remove("spawn_tin_ore");
+			try {
+				ForestryConfig.validateServerSnapshot(wire);
+				throw new AssertionError("Missing mandatory setting accepted");
+			} catch (IllegalArgumentException expected) { }
+		} finally {
+			for (var path : List.of(legacy, worldA, worldB, template, dir)) Files.deleteIfExists(path);
+		}
+		test.succeed();
+	}
+
+	@GameTest
+	public void maturationUsesConfiguredRandomBound(GameTestHelper test) {
+		var level = test.getLevel();
+		var pos = test.absolutePos(new BlockPos(3, 3, 3));
+		var chance = ForestryConfig.SERVER.bogEarthMaturationChance;
+		var original = chance.get();
+		try {
+			for (int denominator : List.of(13, 1_000_000, 1)) {
+				chance.set(denominator);
+				var lastRoll = new net.minecraft.world.level.levelgen.LegacyRandomSource(0) {
+					@Override public int nextInt(int bound) {
+						require(bound == denominator, "Unexpected random bound " + bound);
+						return bound - 1;
+					}
+				};
+				var soil = CoreTerrain.BOG_EARTH.defaultState();
+				level.setBlock(pos, soil, 2);
+				level.setBlock(pos.east(), Blocks.AIR.defaultBlockState(), 2);
+				soil.randomTick(level, pos, lastRoll);
+				require(level.getBlockState(pos) == soil, "Dry soil advanced at 1/" + denominator);
+				level.setBlock(pos.east(), Blocks.WATER.defaultBlockState(), 2);
+				for (int i = 1; i <= 3; i++) {
+					level.getBlockState(pos).randomTick(level, pos, lastRoll);
+					var expected = denominator != 1 ? soil : i == 3 ? CoreTerrain.PEAT.defaultState() : soil.setValue(BlockBogEarth.MATURITY, i);
+					require(level.getBlockState(pos) == expected, "Incorrect maturation at 1/" + denominator + " on tick " + i);
+				}
+			}
+		} finally {
+			chance.set(original);
+		}
+		test.succeed();
+	}
+
 	@GameTest
 	public void moistureUsesWaterInPlantsAndRespectsTheTwoBlockLimit(GameTestHelper test) {
 		var level = test.getLevel();

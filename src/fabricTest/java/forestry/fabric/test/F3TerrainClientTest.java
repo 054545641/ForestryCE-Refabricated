@@ -8,11 +8,14 @@ import forestry.arboriculture.leaves.ForestryLeafType;
 import forestry.arboriculture.wood.ForestryWoodType;
 import forestry.arboriculture.worldgen.ForestryTreeFeature;
 import forestry.arboriculture.worldgen.TreeBlockTypeLog;
+import forestry.core.content.soil.BlockBogEarth;
 import forestry.core.features.CoreTerrain;
+import forestry.core.platform.config.ForestryConfig;
 import forestry.core.platform.util.SpeciesUtil;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.fabricmc.fabric.api.client.gametest.v1.world.TestWorldSave;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.util.RandomSource;
@@ -24,6 +27,9 @@ import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.phys.BlockHitResult;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -34,7 +40,9 @@ import static forestry.fabric.test.F1RegistrationTests.require;
 public final class F3TerrainClientTest implements FabricClientGameTest {
 	@Override
 	public void runTest(ClientGameTestContext context) {
+		TestWorldSave save;
 		try (var world = context.worldBuilder().create()) {
+			save = world.getWorldSave();
 			var server = world.getServer();
 			server.runCommand("gamemode survival @a");
 			server.runCommand("fill -15 159 -8 15 159 27 minecraft:grass_block");
@@ -57,7 +65,51 @@ public final class F3TerrainClientTest implements FabricClientGameTest {
 			matureSoil(context, world);
 			growTrees(context, world);
 		}
+		checkMaturationConfig(context, save);
 		Forestry.LOGGER.info("FORESTRY_TERRAIN_CLIENT_PASSED");
+	}
+
+	private static void checkMaturationConfig(ClientGameTestContext context, TestWorldSave save) {
+		var file = save.getSaveDirectory().resolve("serverconfig/forestry-server.json");
+		try {
+			var json = com.google.gson.JsonParser.parseString(Files.readString(file)).getAsJsonObject();
+			json.addProperty("bog_earth_maturation_chance", 1);
+			Files.writeString(file, json.toString());
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
+		try (var world = save.open()) {
+			var server = world.getServer();
+			var wet = new BlockPos(-2, 159, 12);
+			var dry = new BlockPos(2, 159, 12);
+			server.runCommand("tp @p 0.5 160 9.5 0 35");
+			world.getConnection().waitForChunksRender();
+			server.runOnServer(mc -> {
+				require(ForestryConfig.SERVER.bogEarthMaturationChance.get() == 1, "World restart ignored the maturation setting");
+				var level = mc.overworld();
+				level.getGameRules().set(GameRules.RANDOM_TICK_SPEED, 0, mc);
+				level.setBlockAndUpdate(wet, CoreTerrain.BOG_EARTH.defaultState());
+				level.setBlockAndUpdate(dry, CoreTerrain.BOG_EARTH.defaultState());
+				level.setBlockAndUpdate(wet.south().below(), Blocks.STONE.defaultBlockState());
+				level.setBlockAndUpdate(wet.south(), Blocks.WATER.defaultBlockState());
+			});
+			context.waitFor(client -> client.level.getBlockState(wet).is(CoreTerrain.BOG_EARTH.block())
+				&& client.level.getBlockState(dry).is(CoreTerrain.BOG_EARTH.block()));
+			for (int tick = 1; tick <= 3; tick++) {
+				var expected = tick == 3 ? CoreTerrain.PEAT.defaultState() : CoreTerrain.BOG_EARTH.defaultState().setValue(BlockBogEarth.MATURITY, tick);
+				server.runOnServer(mc -> {
+					var level = mc.overworld();
+					for (var pos : List.of(wet, dry)) level.getBlockState(pos).randomTick(level, pos, RandomSource.create(42));
+					require(level.getBlockState(wet) == expected && level.getBlockState(dry) == CoreTerrain.BOG_EARTH.defaultState(),
+						"Every moist tick must advance exactly once while dry Bog Earth stays unchanged");
+				});
+				context.waitFor(client -> client.level.getBlockState(wet) == expected
+					&& client.level.getBlockState(dry) == CoreTerrain.BOG_EARTH.defaultState());
+			}
+			context.waitTicks(5);
+			context.takeScreenshot("terrain-configured-peat-and-dry-bog");
+			Forestry.LOGGER.info("FORESTRY_BOG_EARTH_CONFIG_PASSED denominator=1 wet=peat dry=0 ticks=3");
+		}
 	}
 
 	private static void harvest(ClientGameTestContext context, TestSingleplayerContext world, boolean fruit) {

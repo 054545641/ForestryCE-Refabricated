@@ -5,9 +5,10 @@ import org.apache.commons.lang3.tuple.Pair;
 import java.util.List;
 
 public class ForestryConfig {
+	private static final String BOG_EARTH_CHANCE = "bog_earth_maturation_chance";
+	private static final int DEFAULT_BOG_EARTH_CHANCE = 13;
 	private static final ConfigSpec CLIENT_SPEC;
 	private static final ConfigSpec SERVER_SPEC;
-    public static void validateServerSnapshot(com.google.gson.JsonObject values) { SERVER_SPEC.validate(values, true); }
 	public static final Client CLIENT;
 	public static final Server SERVER;
 
@@ -80,6 +81,7 @@ public class ForestryConfig {
 		public final ConfigSpec.BooleanValue spawnTinOre;
 		public final ConfigSpec.BooleanValue spawnApatiteOre;
 		public final ConfigSpec.DoubleValue escritoireBountyMultiplier;
+		public final ConfigSpec.IntValue bogEarthMaturationChance;
 		// Solar Engine
 		public final ConfigSpec.DoubleValue solarFE;
 		public final ConfigSpec.DoubleValue twilightSolarFE;
@@ -170,6 +172,9 @@ public class ForestryConfig {
 			this.escritoireBountyMultiplier = builder
 				.comment("Multiplies the chance of a reward from winning escritoire game(does not affect mutation notes)")
 				.defineInRange("escritoire_bounty_multiplier", 1f, 0.0f, 1000f);
+			this.bogEarthMaturationChance = builder
+				.comment("Moist Bog Earth advances on one in this many random ticks. Set to 1 to advance every time.")
+				.defineInRange(BOG_EARTH_CHANCE, DEFAULT_BOG_EARTH_CHANCE, 1, 1_000_000);
 
 			// Solar Engine
 			builder.push("solar_engine");
@@ -203,8 +208,20 @@ public class ForestryConfig {
             }
         });
     }
-    public static com.google.gson.JsonObject serverSnapshot() { return SERVER_SPEC.snapshot(); }
-    public static void applyServerSnapshot(com.google.gson.JsonObject values) { SERVER_SPEC.applyRemote(values); }
+	// Only the server ticks soil. Keep the strict v2 platform snapshot compatible with older peers.
+	public static com.google.gson.JsonObject serverSnapshot() {
+		var snapshot = SERVER_SPEC.snapshot();
+		snapshot.remove(BOG_EARTH_CHANCE);
+		return snapshot;
+	}
+	private static com.google.gson.JsonObject withServerDefaults(com.google.gson.JsonObject values) {
+		if (values.has(BOG_EARTH_CHANCE)) return values;
+		var complete = values.deepCopy();
+		complete.addProperty(BOG_EARTH_CHANCE, DEFAULT_BOG_EARTH_CHANCE);
+		return complete;
+	}
+	public static void validateServerSnapshot(com.google.gson.JsonObject values) { SERVER_SPEC.validate(withServerDefaults(values), true); }
+	public static void applyServerSnapshot(com.google.gson.JsonObject values) { SERVER_SPEC.applyRemote(withServerDefaults(values)); }
     public static void clearServerSnapshot() { SERVER_SPEC.clearRemote(); }
 
 	static {

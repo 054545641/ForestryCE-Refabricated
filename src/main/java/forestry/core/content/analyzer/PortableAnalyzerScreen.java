@@ -11,26 +11,27 @@ import forestry.api.core.genetics.capability.IIndividualHandlerItem;
 import forestry.apiimpl.client.genetics.AnalyzerScreenGraphics;
 import forestry.core.platform.client.ForestryColors;
 import forestry.core.platform.config.Constants;
+import forestry.core.platform.gui.ContainerForestry;
+import forestry.core.platform.gui.GuiForestry;
 import forestry.core.platform.gui.widgets.WidgetManager;
 import forestry.core.platform.inventory.PortableAnalyzerInventory;
 import forestry.core.platform.render.ColourProperties;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.List;
-import forestry.core.platform.gui.GuiForestry;
 
 // Portable analyzer
 public class PortableAnalyzerScreen extends GuiForestry<PortableAnalyzerMenu> {
 	private final PortableAnalyzerInventory itemInventory;
 
 	public PortableAnalyzerScreen(PortableAnalyzerMenu container, Inventory playerInv, Component name) {
-		super(Constants.TEXTURE_PATH_GUI + "/portablealyzer.png", container, playerInv, name, 247, 238);
+		super(Constants.TEXTURE_PATH_GUI + "/portable_analyzer.png", container, playerInv, name, 247, 238);
 
 		this.itemInventory = container.getItemInventory();
-
 	}
 
 	public static int getColorCoding(boolean dominant) {
@@ -38,9 +39,21 @@ public class PortableAnalyzerScreen extends GuiForestry<PortableAnalyzerMenu> {
 	}
 
 	@Override
-	public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTicks) {
-		super.extractBackground(graphics, mouseX, mouseY, partialTicks);
+	protected void drawBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
 		this.widgetManager.clear();
+		super.drawBackground(graphics);
+		if (this.itemInventory.isCreative()) {
+			graphics.blit(RenderPipelines.GUI_TEXTURED, this.textureFile, this.leftPos + 8, this.topPos + 8, 248, 8, 209, 137, 1, 137, 256, 256);
+		} else {
+			boolean empty = this.itemInventory.getItem(PortableAnalyzerInventory.SLOT_ENERGY).isEmpty();
+			// The energy icon includes its frame. Use the specimen frame when honey covers it.
+			graphics.blit(RenderPipelines.GUI_TEXTURED, this.textureFile, this.leftPos + 222, this.topPos + 7,
+				empty ? 220 : 222, empty ? 238 : 25, 18, 18, 256, 256);
+		}
+		drawEmptySlotIcon(graphics, PortableAnalyzerInventory.SLOT_SPECIMEN, 204);
+		for (int slot = PortableAnalyzerInventory.SLOT_ANALYZE_1; slot <= PortableAnalyzerInventory.SLOT_ANALYZE_5; slot++) {
+			drawEmptySlotIcon(graphics, slot, (slot - PortableAnalyzerInventory.SLOT_ANALYZE_1) * 16);
+		}
 
 		int specimenSlot = getSpecimenSlot();
 		if (specimenSlot < PortableAnalyzerInventory.SLOT_ANALYZE_1) {
@@ -53,6 +66,13 @@ public class PortableAnalyzerScreen extends GuiForestry<PortableAnalyzerMenu> {
 		IIndividualHandlerItem.ifPresent(stackInSlot, (individual, stage) -> {
 			drawIndividualInfo(graphics, mouseX, mouseY, specimenSlot, individual, stage, stackInSlot);
 		});
+	}
+
+	private void drawEmptySlotIcon(GuiGraphicsExtractor graphics, int index, int u) {
+		var slot = this.menu.getSlot(ContainerForestry.PLAYER_INV_SLOTS + index);
+		if (!slot.hasItem()) {
+			graphics.blit(RenderPipelines.GUI_TEXTURED, this.textureFile, this.leftPos + slot.x, this.topPos + slot.y, u, 240, 16, 16, 256, 256);
+		}
 	}
 
 	private <S extends ISpecies<I>, I extends IIndividual> void drawIndividualInfo(GuiGraphicsExtractor graphics, int mouseX, int mouseY, int slot, I individual, ILifeStage stage, ItemStack stack) {
@@ -91,11 +111,13 @@ public class PortableAnalyzerScreen extends GuiForestry<PortableAnalyzerMenu> {
 		this.textLayout.startPage(graphics);
 
 		this.textLayout.newLine();
-		Component title = Component.translatable("for.gui.portablealyzer");
+		Component title = this.itemInventory.isCreative() ? Component.translatable("item.forestry.creative_portable_analyzer")
+			: Component.translatable("for.gui.portablealyzer");
 		this.textLayout.drawCenteredLine(graphics, title, 8, 208, ColourProperties.INSTANCE.get("gui.screen"));
 		this.textLayout.newLine();
 
-		graphics.textWithWordWrap(this.font, Component.translatable("for.gui.portablealyzer.help"), this.leftPos + 0 + 16, this.topPos + 42, 200, 0xFF000000 | (ColourProperties.INSTANCE.get("gui.screen")));
+		var help = Component.translatable(this.itemInventory.isCreative() ? "for.gui.creative_portablealyzer.help" : "for.gui.portablealyzer.help");
+		graphics.textWithWordWrap(this.font, help, this.leftPos + 16, this.topPos + 42, 200, 0xFF000000 | ColourProperties.INSTANCE.get("gui.screen"));
 		this.textLayout.newLine();
 		this.textLayout.newLine();
 		this.textLayout.newLine();

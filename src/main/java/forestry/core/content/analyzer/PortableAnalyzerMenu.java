@@ -22,7 +22,13 @@ public class PortableAnalyzerMenu extends ContainerItemInventory<PortableAnalyze
 
 		final int xPosLeftSlots = 223;
 
-		this.addSlot(new SlotFiltered(inventory, PortableAnalyzerInventory.SLOT_ENERGY, xPosLeftSlots, 8));
+		// Preserve the ordinary menu's slot numbers for both variants.
+		this.addSlot(new SlotFiltered(inventory, PortableAnalyzerInventory.SLOT_ENERGY, xPosLeftSlots, 8) {
+			@Override
+			public boolean isActive() {
+				return !inventory.isCreative();
+			}
+		});
 
 		this.addSlot(new SlotFiltered(inventory, PortableAnalyzerInventory.SLOT_SPECIMEN, xPosLeftSlots, 26));
 

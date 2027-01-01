@@ -1,7 +1,7 @@
 package forestry.core.content.analyzer;
 
 import forestry.core.features.CoreDataComponents;
-import forestry.core.content.analyzer.PortableAnalyzerMenu;
+import forestry.core.features.CoreUtilityItems;
 import forestry.core.platform.inventory.PortableAnalyzerInventory;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
@@ -21,6 +21,7 @@ public class PortableAnalyzerItem extends WithScreenItem {
 	@Override
 	public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltip, TooltipFlag advanced) {
 		super.appendHoverText(stack, context, tooltip, advanced);
+		if (stack.is(CoreUtilityItems.CREATIVE_PORTABLE_ANALYZER.item())) return;
 		int charges = stack.getOrDefault(CoreDataComponents.ALYZER_CHARGES.get(), 0);
 		tooltip.add(Component.translatable(stack.getItem().getDescriptionId() + ".charges", charges).withStyle(ChatFormatting.GOLD));
 	}

@@ -44,6 +44,7 @@ public final class F3CreativeCompatClientTest implements FabricClientGameTest {
                 F3WorldTests.verifyGeneticVariants(tab.getDisplayItems(), SpeciesUtil.TREE_TYPE.get(), "early scan recovery");
                 F3WorldTests.verifyGeneticVariants(CreativeModeTabs.searchTab().getDisplayItems(), SpeciesUtil.TREE_TYPE.get(), "early scan search recovery");
                 F1ClientTest.verifyCreativeSpecies(client);
+                F3WorldTests.verifyHoneyDropTabs();
                 Forestry.LOGGER.info("FORESTRY_CREATIVE_EARLY_SCAN_RECOVERED trees={} modernfix={}",
                     SpeciesUtil.TREE_TYPE.get().getSpeciesCount(), FabricLoader.getInstance().isModLoaded("modernfix"));
             });

@@ -237,7 +237,7 @@ public abstract class GuiForestry<C extends AbstractContainerMenu> extends Abstr
 	@Override
 	public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTicks) {
 		super.extractBackground(graphics, mouseX, mouseY, partialTicks);
-		drawBackground(graphics);
+		drawBackground(graphics, mouseX, mouseY);
 
         this.widgetManager.updateWidgets(mouseX - this.leftPos, mouseY - this.topPos);
 
@@ -246,6 +246,11 @@ public abstract class GuiForestry<C extends AbstractContainerMenu> extends Abstr
 		pose.translate(this.leftPos, this.topPos);
 		drawWidgets(graphics);
 		pose.popMatrix();
+	}
+
+	/** Allows pages to add interactive widgets before this frame's widget update and draw. */
+	protected void drawBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+		drawBackground(graphics);
 	}
 
 	protected void drawBackground(GuiGraphicsExtractor graphics) {

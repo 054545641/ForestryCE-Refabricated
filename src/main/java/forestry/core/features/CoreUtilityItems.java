@@ -19,6 +19,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.item.StandingAndWallBlockItem;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Rarity;
 import net.minecraft.world.item.component.ItemContainerContents;
 
 public final class CoreUtilityItems {
@@ -27,6 +28,11 @@ public final class CoreUtilityItems {
 		.stacksTo(1)
 		.component(DataComponents.CONTAINER, ItemContainerContents.EMPTY)
 		.component(CoreDataComponents.ALYZER_CHARGES.get(), 0), "portable_analyzer");
+	public static final FeatureItem<PortableAnalyzerItem> CREATIVE_PORTABLE_ANALYZER = REGISTRY.item(PortableAnalyzerItem::new, () -> new Item.Properties()
+		.rarity(Rarity.EPIC)
+		.stacksTo(1)
+		.component(DataComponents.CONTAINER, ItemContainerContents.EMPTY)
+		.component(CoreDataComponents.ALYZER_CHARGES.get(), 0), "creative_portable_analyzer");
 	public static final FeatureItem<ItemWrench> WRENCH = REGISTRY.item(ItemWrench::new, "wrench");
 	public static final FeatureItem<ItemPipette> PIPETTE = REGISTRY.item(ItemPipette::new, "pipette");
 	public static final FeatureItem<ItemForestry> BROKEN_SURVIVALISTS_PICKAXE = REGISTRY.item(ItemForestry::new, "broken_survivalists_pickaxe");
@@ -55,5 +61,5 @@ public final class CoreUtilityItems {
   ModFeatureRegistry.get(ForestryModuleIds.CORE).addRegistryListener(net.minecraft.core.registries.Registries.ITEM, () ->
     net.fabricmc.fabric.api.transfer.v1.fluid.FluidStorage.ITEM.registerForItems((stack, context) -> PIPETTE.item().createFluidHandler(context), PIPETTE.item()));
  }
- public static java.util.List<IItemFeature<?>> all() { return java.util.List.of(SHOVEL_KIT, PICKAXE_KIT, AXE_KIT, SWORD_KIT, HOE_KIT, PORTABLE_ANALYZER, WRENCH, PIPETTE, SOLDERING_IRON, SCOOP, PROVEN_SCOOP, BEESWAX, REFRACTORY_WAX, BROKEN_SURVIVALISTS_PICKAXE, BROKEN_SURVIVALISTS_SHOVEL, BROKEN_SURVIVALISTS_AXE, BROKEN_SURVIVALISTS_SWORD, BROKEN_SURVIVALISTS_HOE, SURVIVALISTS_PICKAXE, SURVIVALISTS_SHOVEL, SURVIVALISTS_AXE, SURVIVALISTS_SWORD, SURVIVALISTS_HOE); }
+ public static java.util.List<IItemFeature<?>> all() { return java.util.List.of(SHOVEL_KIT, PICKAXE_KIT, AXE_KIT, SWORD_KIT, HOE_KIT, PORTABLE_ANALYZER, CREATIVE_PORTABLE_ANALYZER, WRENCH, PIPETTE, SOLDERING_IRON, SCOOP, PROVEN_SCOOP, BEESWAX, REFRACTORY_WAX, BROKEN_SURVIVALISTS_PICKAXE, BROKEN_SURVIVALISTS_SHOVEL, BROKEN_SURVIVALISTS_AXE, BROKEN_SURVIVALISTS_SWORD, BROKEN_SURVIVALISTS_HOE, SURVIVALISTS_PICKAXE, SURVIVALISTS_SHOVEL, SURVIVALISTS_AXE, SURVIVALISTS_SWORD, SURVIVALISTS_HOE); }
 }

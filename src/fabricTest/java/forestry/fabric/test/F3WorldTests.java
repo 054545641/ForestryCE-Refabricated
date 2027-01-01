@@ -48,6 +48,31 @@ import static forestry.fabric.test.F1RegistrationTests.*;
 
 public final class F3WorldTests {
     @GameTest
+    public void honeyDropsBelongOnlyToTheApicultureTab(GameTestHelper test) {
+        var parameters = new net.minecraft.world.item.CreativeModeTab.ItemDisplayParameters(test.getLevel().enabledFeatures(), true, test.getLevel().registryAccess());
+        var tabs = BuiltInRegistries.CREATIVE_MODE_TAB;
+        for (var tab : tabs) {
+            if (tabs.getKey(tab).getNamespace().equals("forestry")) tab.buildContents(parameters);
+        }
+        verifyHoneyDropTabs();
+        test.succeed();
+    }
+
+    static void verifyHoneyDropTabs() {
+        var tabs = BuiltInRegistries.CREATIVE_MODE_TAB;
+        var apiculture = tabs.getValue(id("apiculture"));
+        require(apiculture != null, "Missing Apiculture tab");
+        for (var tab : tabs) {
+            if (!tabs.getKey(tab).getNamespace().equals("forestry")) continue;
+            for (String name : List.of("honey_drop", "honeydew", "experience_drop", "magmatic_drop")) {
+                var item = BuiltInRegistries.ITEM.getValue(id(name));
+                long count = tab.getDisplayItems().stream().filter(stack -> stack.is(item)).count();
+                require(count == (tab == apiculture ? 1 : 0), name + " appears " + count + " times in " + tabs.getKey(tab));
+            }
+        }
+    }
+
+    @GameTest
     public void creativeTabsContainAllGeneticVariants(GameTestHelper test) {
         var parameters = new net.minecraft.world.item.CreativeModeTab.ItemDisplayParameters(test.getLevel().enabledFeatures(), true, test.getLevel().registryAccess());
         for (var type : java.util.stream.Stream.of(forestry.core.platform.util.SpeciesUtil.BEE_TYPE.get(), forestry.core.platform.util.SpeciesUtil.TREE_TYPE.get(), forestry.core.platform.util.SpeciesUtil.getButterflyTypeSafe()).filter(java.util.Objects::nonNull).toList()) {

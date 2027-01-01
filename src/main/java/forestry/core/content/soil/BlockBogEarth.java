@@ -1,6 +1,7 @@
 package forestry.core.content.soil;
 
 import forestry.core.features.CoreTerrain;
+import forestry.core.platform.config.ForestryConfig;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.FluidTags;
@@ -38,7 +39,7 @@ public class BlockBogEarth extends Block {
 
 	@Override
 	protected void randomTick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
-		if (random.nextInt(13) != 0) {
+		if (random.nextInt(ForestryConfig.SERVER.bogEarthMaturationChance.get()) != 0) {
 			return;
 		}
 

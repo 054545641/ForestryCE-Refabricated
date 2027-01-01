@@ -381,12 +381,12 @@ public class AnalyzerScreenGraphics<S extends ISpecies<I>, I extends IIndividual
 			drawIcon(34, 0, mutation.getResult().cast(), iconGetter);
 		} else {
 			// draw question marks
-			this.graphics.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, this.texture, this.currentX, this.currentY, 78, 240, 16, 16, 256, 256);
-			this.graphics.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, this.texture, this.currentX + 33, this.currentY, 78, 240, 16, 16, 256, 256);
+			this.graphics.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, this.texture, this.currentX, this.currentY, 80, 240, 16, 16, 256, 256);
+			this.graphics.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, this.texture, this.currentX + 33, this.currentY, 80, 240, 16, 16, 256, 256);
 		}
 
 		// draw arrow
-		int textureU = 100 + 15 * switch (EnumMutateChance.rateChance(mutation.getChance())) {
+		int textureU = 102 + 15 * switch (EnumMutateChance.rateChance(mutation.getChance())) {
 			case HIGHER -> 1;
 			case HIGH -> 2;
 			case NORMAL -> 3;

@@ -22,7 +22,7 @@ import java.util.function.Supplier;
 public final class CoreFabricModule implements IForestryModule {
     public static final List<String> MATERIALS = List.of("apatite", "raw_tin", "amber", "silicon", "tin_ingot", "bronze_ingot",
         "tin_nugget", "carton", "sturdy_casing", "hardened_casing", "impregnated_casing", "flexible_casing",
-        "bronze_gear", "copper_gear", "tin_gear", "iron_gear", "solar_cell", "ash", "ash_brick", "honey_drop", "honeydew",
+        "bronze_gear", "copper_gear", "tin_gear", "iron_gear", "solar_cell", "ash", "ash_brick",
         "wax_brick", "refractory_wax_brick");
 
     @Override public Identifier getId() { return ForestryModuleIds.CORE; }
