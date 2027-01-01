@@ -11,15 +11,19 @@ import forestry.mail.inventory.LetterInventory;
 import forestry.mail.letters.*;
 import forestry.mail.network.packets.PacketLetterTextSet;
 import forestry.mail.postoffice.PostOffice;
+import io.netty.buffer.Unpooled;
 import net.fabricmc.fabric.api.entity.FakePlayer;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.fabricmc.fabric.api.transfer.v1.transaction.Transaction;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.core.NonNullList;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.*;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.*;
+import net.minecraft.world.item.enchantment.Enchantments;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import static forestry.fabric.test.F1RegistrationTests.require;
@@ -198,6 +202,54 @@ public final class F2MailTests {
         var addressTag = (CompoundTag) MailAddress.CODEC.encodeStart(ops, address("F2Codec")).getOrThrow();
         addressTag.putString("carrier", "forestry:unknown");
         require(MailAddress.CODEC.parse(ops, addressTag).error().isPresent(), "Unknown carrier silently remapped");
+        test.succeed();
+    }
+
+    @GameTest public void letterAttachmentsSurviveNetworkAndReopening(GameTestHelper test) {
+        if (!enabled(test)) return;
+        var registry = test.getLevel().registryAccess();
+        var ops = registry.createSerializationContext(NbtOps.INSTANCE);
+        var player = FakePlayer.get(test.getLevel(), new GameProfile(UUID.randomUUID(), "F2LetterWire"));
+        for (boolean enchanted : new boolean[]{false, true}) {
+            var tool = new ItemStack(Items.DIAMOND_PICKAXE);
+            if (enchanted) tool.enchant(registry.lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(Enchantments.FORTUNE), 3);
+            var letter = new Letter(new MailAddress(player.getGameProfile()), address("F2Recipient"));
+            letter.setText("Attachment");
+            letter.addAttachment(tool.copy());
+            var stack = LetterUtils.createLetterStack(letter);
+            var saved = ItemStack.CODEC.encodeStart(ops, stack).getOrThrow();
+            var loaded = ItemStack.CODEC.parse(ops, saved).getOrThrow();
+            require(ItemStack.matches(stack, loaded), "Saving changed the letter or its attachment");
+            var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), registry);
+            try {
+                ItemStack.STREAM_CODEC.encode(buffer, loaded);
+                var received = ItemStack.STREAM_CODEC.decode(buffer);
+                require(!buffer.isReadable() && ItemStack.matches(received, stack), "Network round trip changed the letter");
+                player.setItemInHand(InteractionHand.OFF_HAND, received);
+            } finally {
+                buffer.release();
+            }
+            var inventory = new LetterInventory(player, player.getOffhandItem());
+            player.containerMenu = new LetterMenu(4, player, inventory);
+            try {
+                require(ItemStack.matches(inventory.getItem(Letter.SLOT_ATTACHMENT_1), tool), "Opening changed the attachment");
+            } finally {
+                player.closeContainer();
+            }
+            var closed = LetterUtils.getLetterData(player.getOffhandItem());
+            require(closed != null && closed.countAttachments() == 1 && ItemStack.matches(closed.getItem(Letter.SLOT_ATTACHMENT_1), tool),
+                "Closing lost, duplicated or changed the attachment");
+            var reopened = new LetterInventory(player, player.getOffhandItem());
+            player.containerMenu = new LetterMenu(5, player, reopened);
+            try {
+                require(ItemStack.matches(reopened.removeItem(Letter.SLOT_ATTACHMENT_1, 1), tool), "Reopening changed the attachment");
+                require(reopened.removeItem(Letter.SLOT_ATTACHMENT_1, 1).isEmpty(), "Withdrew the same attachment twice");
+            } finally {
+                player.closeContainer();
+            }
+            var emptied = LetterUtils.getLetterData(player.getOffhandItem());
+            require(emptied != null && emptied.countAttachments() == 0, "Closing restored a withdrawn attachment");
+        }
         test.succeed();
     }
 

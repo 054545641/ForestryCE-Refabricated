@@ -52,6 +52,8 @@
       "forestry.fabric.test.F2RecipeTests"
     ],
     "fabric-client-gametest": [
+      "forestry.fabric.test.F3HandheldClientTest",
+      "forestry.fabric.test.F3TerrainClientTest",
       "forestry.fabric.test.F3WorktableClientTest",
       "forestry.fabric.test.F3HiveFrameClientTest",
       "forestry.fabric.test.F3ManualClientTest",

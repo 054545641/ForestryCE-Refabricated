@@ -12,6 +12,9 @@ import javax.annotation.Nullable;
 import java.util.List;
 
 public abstract class ForestryTreeFeature extends AbstractArboricultureFeature {
+	// The trunk can fit even when every possible branch is obstructed.
+	protected static final int BRANCH_ATTEMPTS_PER_GIRTH = 25;
+
 	private final int minHeight;
 	private final int maxHeight = 80;
 
