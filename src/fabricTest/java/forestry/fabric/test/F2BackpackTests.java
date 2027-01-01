@@ -1,17 +1,80 @@
 package forestry.fabric.test;
+import com.mojang.authlib.GameProfile;
 import forestry.core.content.backpacks.*;
 import forestry.core.content.backpacks.features.BackpackItems;
 import forestry.core.content.backpacks.inventory.BackpackInventory;
 import forestry.core.content.backpacks.items.BackpackItem;
 import forestry.core.features.CoreDataComponents;
+import forestry.core.features.CoreUtilityItems;
+import forestry.core.platform.item.WithScreenItem;
+import net.fabricmc.fabric.api.entity.FakePlayer;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.fabricmc.fabric.api.transfer.v1.transaction.Transaction;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.item.*;
 import net.minecraft.world.level.block.Blocks;
+import java.util.UUID;
+
 public final class F2BackpackTests {
+    @GameTest public void handheldMenusProtectOnlyTheirOpenItem(GameTestHelper test) {
+        checkHandheldSwaps(test, CoreUtilityItems.PORTABLE_ANALYZER.stack());
+        checkHandheldSwaps(test, CoreUtilityItems.SOLDERING_IRON.stack());
+        checkHandheldSwaps(test, BackpackItems.MINER_BACKPACK.stack());
+        checkHandheldSwaps(test, BackpackItems.APIARIST_BACKPACK.stack());
+        test.succeed();
+    }
+
+    static void checkHandheldSwaps(GameTestHelper test, ItemStack item) {
+        var player = FakePlayer.get(test.getLevel(), new GameProfile(UUID.randomUUID(), "F2HandSwap"));
+        int hotbar = player.getInventory().getSelectedSlot();
+        var uid = CoreDataComponents.ITEM_INVENTORY_UID.get();
+        var spare = item.copy();
+        spare.set(uid, 2);
+        var apples = new ItemStack(Items.APPLE, 64);
+        for (var hand : InteractionHand.values()) {
+            boolean main = hand == InteractionHand.MAIN_HAND;
+            var other = main ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
+            var parent = item.copy();
+            parent.set(uid, 1);
+            player.setItemInHand(hand, parent);
+            player.setItemInHand(other, apples.copy());
+            var menu = ((WithScreenItem) parent.getItem()).getContainer(3, player, parent);
+            var context = item + " in " + hand;
+            test.assertTrue(menu != null && menu.stillValid(player), "Failed to open " + context);
+            player.containerMenu = menu;
+            try {
+                var slot = menu.getSlot(0);
+                int locked = main ? hotbar : Inventory.SLOT_OFFHAND;
+                int free = main ? Inventory.SLOT_OFFHAND : hotbar;
+                test.assertTrue(slot.getItem().isEmpty(), "Expected empty inventory slot for " + context);
+                menu.clicked(0, locked, ContainerInput.SWAP, player);
+                test.assertTrue(slot.getItem().isEmpty() && player.getItemInHand(hand) == parent && menu.stillValid(player),
+                    "Swapped open item into empty slot for " + context);
+                menu.clicked(0, free, ContainerInput.SWAP, player);
+                test.assertTrue(player.getItemInHand(other).isEmpty() && ItemStack.matches(slot.getItem(), apples),
+                    "Blocked unrelated swap for " + context);
+                menu.clicked(0, locked, ContainerInput.SWAP, player);
+                test.assertTrue(player.getItemInHand(hand) == parent && ItemStack.matches(slot.getItem(), apples)
+                    && menu.stillValid(player), "Swapped open item into occupied slot for " + context);
+                player.setItemInHand(other, spare.copy());
+                menu.clicked(0, free, ContainerInput.SWAP, player);
+                test.assertTrue(ItemStack.matches(slot.getItem(), spare) && ItemStack.matches(player.getItemInHand(other), apples)
+                    && menu.stillValid(player), "Blocked a different inventory of the same type for " + context);
+                menu.clicked(0, free, ContainerInput.SWAP, player);
+                test.assertTrue(ItemStack.matches(slot.getItem(), apples) && ItemStack.matches(player.getItemInHand(other), spare)
+                    && menu.stillValid(player), "Failed to restore same-type stack for " + context);
+            } finally {
+                player.closeContainer();
+                player.getInventory().clearContent();
+            }
+        }
+    }
+
     @GameTest public void nestedStowAndResupplyRestoreSourceAndDestination(GameTestHelper h) {
         var player = net.fabricmc.fabric.api.entity.FakePlayer.get(h.getLevel(), new com.mojang.authlib.GameProfile(java.util.UUID.fromString("1ae6b7cd-d55d-4fc7-bf42-336b28a408ed"), "F2BagAbort"));
         player.getInventory().clearContent();

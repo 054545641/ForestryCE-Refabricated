@@ -43,16 +43,12 @@ import forestry.api.core.fluids.FluidUnits;
 import static net.fabricmc.fabric.api.transfer.v1.fluid.FluidConstants.BUCKET;
 
 public class CombustionEngineBlockEntity extends EngineBlockEntity implements WorldlyContainer, ILiquidTankTile, IEngineUpgradeable, ISocketable {
-	private record FuelState(float burnTime, int coolantTime, float outputBoost, float outputMult, float efficiencyMult, float burnRate) {}
-	@Override protected Object captureFuelState() { return new FuelState(this.burnTime, this.coolantTime, this.outputBoost, this.outputMult, this.efficiencyMult, this.burnRate); }
+	private record FuelState(float burnTime, int coolantRemainder) {}
+	@Override protected Object captureFuelState() { return new FuelState(this.burnTime, this.coolantRemainder); }
 	@Override protected void restoreFuelState(Object value) {
 		var state = (FuelState) value;
 		this.burnTime = state.burnTime();
-		this.coolantTime = state.coolantTime();
-		this.outputBoost = state.outputBoost();
-		this.outputMult = state.outputMult();
-		this.efficiencyMult = state.efficiencyMult();
-		this.burnRate = state.burnRate();
+		this.coolantRemainder = state.coolantRemainder();
 	}
 
 	private final StandardTank burnTank;
@@ -61,13 +57,13 @@ public class CombustionEngineBlockEntity extends EngineBlockEntity implements Wo
 	private final FilteredTank coolantTank;
 	private final TankManager tankManager;
 	private float burnTime;
-	private int coolantTime;
+	// Fraction of one heat unit, in 1/BUCKET increments. Only whole units can enable combustion.
+	private int coolantRemainder;
 	//upgrades
 	private final InventoryAdapter sockets = new InventoryAdapter(1, "sockets");
 	private float outputBoost = 1.0f;
 	private float outputMult = 1.0f;
 	private float efficiencyMult = 1.0f;
-	private float burnRate = 1.0f;
 
 	public CombustionEngineBlockEntity(BlockPos pos, BlockState state) {
 		// Deviation from 1.20.1: the hint key was "engine_iron" there, which matches no key in
@@ -121,19 +117,26 @@ public class CombustionEngineBlockEntity extends EngineBlockEntity implements Wo
 		if (heatLevel > 0.85)
 			heatToCool += 2;
 
-		FluidVolume water = FluidHelper.drain(this.waterTank.internal(), FluidUnits.fromMilliBuckets(heatToCool));
-		this.heat -= FluidUnits.toMilliBucketsExact(water.getAmount());
-		if (this.waterTank.isEmpty() && this.coolantTank.getFluidAmount() >= BUCKET) {
-			FluidVolume fluidStack = FluidHelper.drain(this.coolantTank.internal(), BUCKET);
-			if (!fluidStack.isEmpty()) {
-				fluidStack = fluidStack.withAmount(FluidUnits.fromMilliBuckets(Math.max(0, determineCoolantTime(fluidStack))));
-				this.waterTank.setCapacity(fluidStack.getAmount());
-				this.waterTank.setFluid(fluidStack);
-				if (water.getFluid() != fluidStack.getFluid()) {
-					removeEngineUpgrade(0, determineCoolantModifier(water) / 100f, 0);
-					applyEngineUpgrade(0, determineCoolantModifier(fluidStack) / 100f, 0);
-				}
-			}
+		FluidVolume spent = FluidHelper.drain(this.waterTank.internal(), FluidUnits.fromMilliBuckets(heatToCool));
+		this.heat -= FluidUnits.toMilliBucketsExact(spent.amount());
+		if (this.waterTank.isEmpty() && !this.coolantTank.isEmpty()) {
+			reserveCoolant();
+		}
+	}
+
+	private void reserveCoolant() {
+		BiogasEngineFuel coolant = ForestryDataMaps.COMBUSTION_COOLANTS.get(this.coolantTank.getFluid().typeHolder());
+		if (coolant == null) return;
+
+		// The input is measured in droplets. Tank 3 uses one mB per prepaid heat unit,
+		// so carry fractional heat separately, without carrying a coolant's efficiency bonus.
+		FluidVolume drained = FluidHelper.drain(this.coolantTank.internal(), BUCKET);
+		long total = drained.amount() * coolant.burnDuration() + this.coolantRemainder;
+		this.coolantRemainder = (int) (total % BUCKET);
+		long credit = FluidUnits.fromMilliBuckets(total / BUCKET);
+		if (credit > 0) {
+			this.waterTank.setCapacity(credit);
+			this.waterTank.setFluid(drained.withAmount(credit));
 		}
 	}
 
@@ -149,11 +152,11 @@ public class CombustionEngineBlockEntity extends EngineBlockEntity implements Wo
 
 		this.currentOutput = 0;
 
-		if (isRedstoneActivated()) {
-			if (this.burnTime > 0 && !this.waterTank.isEmpty()) {
+		if (isRedstoneActivated() && !this.waterTank.isEmpty()) {
+			if (this.burnTime > 0) {
 				this.currentOutput = (int) (determineFuelValue(this.burnTank.getFluid()) * this.outputMult);
 				if (this.energyStorage.getMaxEnergyStored() - this.energyStorage.getEnergyStored() >= this.currentOutput) {
-					this.burnTime -= this.burnRate;
+					this.burnTime -= burnRate();
 					this.energyStorage.generateEnergy(this.currentOutput);
 					FluidVolume fuel = this.burnTank.getFluid();
 					fuel = fuel.withAmount(FluidUnits.fromMilliBuckets(Math.max(0, (int) this.burnTime)));
@@ -207,24 +210,10 @@ public class CombustionEngineBlockEntity extends EngineBlockEntity implements Wo
 		return 0;
 	}
 
-	private static int determineCoolantTime(@Nullable FluidVolume fluidStack) {
-		if (fluidStack != null) {
-			BiogasEngineFuel fuel = ForestryDataMaps.COMBUSTION_COOLANTS.get(fluidStack.typeHolder());
-			if (fuel != null) {
-				return fuel.burnDuration();
-			}
-		}
-		return 0;
-	}
-
-	private static int determineCoolantModifier(@Nullable FluidVolume fluidStack) {
-		if (fluidStack != null) {
-			BiogasEngineFuel fuel = ForestryDataMaps.COMBUSTION_COOLANTS.get(fluidStack.typeHolder());
-			if (fuel != null) {
-				return fuel.dissipationMultiplier();
-			}
-		}
-		return 0;
+	private float burnRate() {
+		BiogasEngineFuel coolant = ForestryDataMaps.COMBUSTION_COOLANTS.get(this.waterTank.getFluid().typeHolder());
+		float bonus = coolant == null ? 0 : coolant.dissipationMultiplier() / 100f;
+		return this.outputMult / Math.min(1.6f, Math.max(this.efficiencyMult + bonus, isCrushedIce() ? 1.0f : 0.1f));
 	}
 
 	public boolean isCrushedIce() {
@@ -240,7 +229,7 @@ public class CombustionEngineBlockEntity extends EngineBlockEntity implements Wo
 		super.saveAdditional(output);
 		this.tankManager.write(output);
 		nbt.putFloat("burnTime", this.burnTime);
-		nbt.putInt("coolantTime", this.coolantTime);
+		if (this.coolantRemainder != 0) nbt.putInt("coolantRemainder", this.coolantRemainder);
 		this.sockets.write(nbt, registries);
 	
 		ValueIOUtil.mergeInto(output, nbt);
@@ -254,9 +243,11 @@ public class CombustionEngineBlockEntity extends EngineBlockEntity implements Wo
 		super.loadAdditional(input);
 		this.tankManager.read(nbt, registries);
 		this.burnTime = nbt.getFloatOr("burnTime", 0.0f);
-		this.coolantTime = nbt.getIntOr("coolantTime", 0);
+		int remainder = nbt.getIntOr("coolantRemainder", 0);
+		this.coolantRemainder = remainder >= 0 && remainder < BUCKET ? remainder : 0;
 		this.sockets.read(nbt, registries);
 
+		this.outputBoost = this.outputMult = this.efficiencyMult = 1.0f;
 		ItemStack chip = this.sockets.getItem(0);
 		if (!chip.isEmpty()) {
 			ICircuitBoard chipset = IForestryApi.INSTANCE.getCircuitManager().getCircuitBoard(chip);
@@ -264,8 +255,6 @@ public class CombustionEngineBlockEntity extends EngineBlockEntity implements Wo
 				chipset.onLoad(this);
 			}
 		}
-		if (!this.waterTank.isEmpty())
-			applyEngineUpgrade(0, determineCoolantModifier(this.waterTank.getFluid()) / 100f, 0);
 	}
 
 	/* NETWORK */
@@ -307,7 +296,6 @@ public class CombustionEngineBlockEntity extends EngineBlockEntity implements Wo
 			this.efficiencyMult += efficiencyMult;
 		this.outputBoost += outputBoost;
 		this.outputMult = Math.max(0.5f, this.outputBoost);
-		this.burnRate = this.outputMult / Math.min(1.6f, Math.max(this.efficiencyMult, isCrushedIce() ? 1.0f : 0.1f));
 	}
 
 	@Override
@@ -316,8 +304,7 @@ public class CombustionEngineBlockEntity extends EngineBlockEntity implements Wo
 		if (!(outputBoost < 0 && this.outputBoost < outputBoost))
 			this.efficiencyMult -= efficiencyMult;
 		this.outputBoost -= outputBoost;
-		this.outputMult = this.outputBoost;
-		this.burnRate = this.outputBoost / Math.max(this.efficiencyMult, isCrushedIce() ? 1.0f : 0.1f);
+		this.outputMult = Math.max(0.5f, this.outputBoost);
 	}
 
 	@Override

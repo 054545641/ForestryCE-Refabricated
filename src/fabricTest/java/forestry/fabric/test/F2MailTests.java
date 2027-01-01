@@ -205,6 +205,12 @@ public final class F2MailTests {
         test.succeed();
     }
 
+    @GameTest public void letterMenuProtectsOnlyItsOpenItem(GameTestHelper test) {
+        if (!enabled(test)) return;
+        F2BackpackTests.checkHandheldSwaps(test, new ItemStack(MailFabricModule.LETTERS.get(LetterItem.Size.EMPTY, LetterItem.State.FRESH)));
+        test.succeed();
+    }
+
     @GameTest public void letterAttachmentsSurviveNetworkAndReopening(GameTestHelper test) {
         if (!enabled(test)) return;
         var registry = test.getLevel().registryAccess();

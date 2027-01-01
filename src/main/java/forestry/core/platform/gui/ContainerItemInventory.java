@@ -43,6 +43,11 @@ public abstract class ContainerItemInventory<I extends ItemInventory> extends Co
 
 	@Override
 	public void clicked(int slotId, int button, ContainerInput clickTypeIn, Player player) {
+		// Offhand swaps bypass the locked hotbar slots because the offhand has no menu slot.
+		if (clickTypeIn == ContainerInput.SWAP && button == Inventory.SLOT_OFFHAND
+			&& this.inventory.isParentItemInventory(player.getOffhandItem())) {
+			return;
+		}
 		super.clicked(slotId, button, clickTypeIn, player);
 
 		if (stillValid(player) && slotId >= 0 && slotId < this.slots.size()) {

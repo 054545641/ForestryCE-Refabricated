@@ -1,9 +1,14 @@
 package forestry.fabric.test;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import forestry.api.core.fluids.FluidUnits;
+import forestry.api.IForestryApi;
+import forestry.api.core.circuits.ForestryCircuitLayouts;
+import forestry.api.core.circuits.ICircuit;
 
 import forestry.core.content.energy.tiles.*;
 import forestry.core.content.machines.tiles.TileMoistener;
+import forestry.core.engine.circuits.EnumCircuitBoardType;
+import forestry.core.engine.circuits.ItemCircuitBoard;
 import forestry.core.platform.tile.TileForestry;
 import forestry.core.platform.util.ValueIOUtil;
 import net.minecraft.core.BlockPos;
@@ -108,6 +113,133 @@ public final class F2FuelTests {
 		h.assertTrue(full.equals(combustion.saveCustomOnly(level.registryAccess())), "Missing coolant does not overwrite an unfinished fuel batch");
 		combustion.processEngineStep();
 		h.assertTrue(combustion.getEnergyManager().getEnergyStored() == 40 && combustion.getTankManager().getTank(2).getFluidAmount() == FluidUnits.fromMilliBuckets(14999), "Refilled coolant resumes same fuel credit");
+		h.succeed();
+	}
+
+	private static CombustionEngineBlockEntity combustionEngine(GameTestHelper h) {
+		var engine = (CombustionEngineBlockEntity) F2MachineTests.place(h.getLevel(), h.absolutePos(new BlockPos(3, 2, 3)), "combustion_engine");
+		h.getLevel().setBlockAndUpdate(engine.getBlockPos().below(), Blocks.REDSTONE_BLOCK.defaultBlockState());
+		heat(engine, 5000);
+		var ethanol = BuiltInRegistries.FLUID.getValue(Identifier.parse("forestry:ethanol"));
+		engine.getTankManager().getTank(0).setFluid(FluidVolume.milliBuckets(ethanol, 2000));
+		return engine;
+	}
+
+	private static float burnTime(CombustionEngineBlockEntity engine) {
+		return engine.saveCustomOnly(engine.getLevel().registryAccess()).getFloatOr("burnTime", 0);
+	}
+
+	@GameTest public void partialCombustionCoolant(GameTestHelper h) {
+		var engine = combustionEngine(h);
+		var tanks = engine.getTankManager();
+		tanks.getTank(1).setFluid(FluidVolume.milliBuckets(Fluids.WATER, 500));
+		abort(h, engine, engine::processEngineStep);
+		engine.processEngineStep();
+		h.assertTrue(tanks.getTank(1).isEmpty() && tanks.getTank(3).getFluidAmount() == FluidUnits.fromMilliBuckets(5000),
+			"Half a bucket of water must reserve exactly half the cooling capacity");
+		abort(h, engine, engine::processEngineStep);
+		engine.processEngineStep();
+		h.assertTrue(tanks.getTank(3).getFluidAmount() == FluidUnits.fromMilliBuckets(4996)
+			&& engine.getEnergyManager().getEnergyStored() == 40 && burnTime(engine) == 14999,
+			"Use four cooling units and one ethanol cycle after reserving a partial bucket");
+		h.succeed();
+	}
+
+	@GameTest public void fractionalCombustionCoolant(GameTestHelper h) {
+		var engine = combustionEngine(h);
+		var tanks = engine.getTankManager();
+		var water = FluidVolume.milliBuckets(Fluids.WATER, 1);
+		tanks.getTank(1).setFluid(water.withAmount(1));
+		engine.processEngineStep();
+		engine.processEngineStep();
+		h.assertTrue(engine.getHeat() == 4998 && engine.getEnergyManager().getEnergyStored() == 0
+			&& tanks.getTank(0).getFluidAmount() == FluidUnits.fromMilliBuckets(2000) && tanks.getTank(2).isEmpty(),
+			"One water droplet cannot pay for one cooling unit or enable combustion");
+		var saved = engine.saveCustomOnly(h.getLevel().registryAccess());
+		ValueIOUtil.readTag(saved, h.getLevel().registryAccess(), engine::loadCustomOnly);
+		try (var tx = Transaction.openOuter()) {
+			long topUp = water.amount() - 1;
+			h.assertTrue(tanks.getTank(1).insert(water.variant(), topUp, tx) == topUp, "Accept the remaining water droplets");
+			tx.commit();
+		}
+		abort(h, engine, engine::processEngineStep);
+		engine.processEngineStep();
+		h.assertTrue(tanks.getTank(1).isEmpty() && tanks.getTank(3).getFluidAmount() == FluidUnits.fromMilliBuckets(10),
+			"Split droplets must retain their exact combined cooling capacity across reload and rollback");
+		engine.processEngineStep();
+		h.assertTrue(engine.getEnergyManager().getEnergyStored() == 40, "Combustion resumes with usable cooling credit");
+		h.succeed();
+	}
+
+	@GameTest public void mixedCombustionCoolantDroplets(GameTestHelper h) {
+		var engine = combustionEngine(h);
+		var tanks = engine.getTankManager();
+		var ice = BuiltInRegistries.FLUID.getValue(Identifier.parse("forestry:crushed_ice"));
+		tanks.getTank(1).setFluid(FluidVolume.milliBuckets(ice, 1).withAmount(1));
+		engine.processEngineStep();
+		h.assertTrue(engine.isCrushedIce() && tanks.getTank(3).getFluidAmount() == FluidUnits.fromMilliBuckets(1),
+			"One ice droplet provides one whole heat unit with a fractional remainder");
+		tanks.getTank(1).setFluid(FluidVolume.milliBuckets(Fluids.WATER, 1).withAmount(7));
+		abort(h, engine, engine::processEngineStep);
+		engine.processEngineStep();
+		// 1 ice droplet + 7 water droplets = 170/81 heat units, one already spent.
+		h.assertTrue(!engine.isCrushedIce() && tanks.getTank(3).getFluid().equals(FluidVolume.milliBuckets(Fluids.WATER, 1))
+			&& burnTime(engine) == 14999, "Carry fractional heat across coolant types without carrying the ice bonus");
+		engine.processEngineStep();
+		h.assertTrue(tanks.getTank(3).isEmpty() && burnTime(engine) == 14999, "The final fraction cannot power another step");
+		h.succeed();
+	}
+
+	@GameTest public void combustionCoolantChange(GameTestHelper h) {
+		var engine = combustionEngine(h);
+		var tanks = engine.getTankManager();
+		var ice = BuiltInRegistries.FLUID.getValue(Identifier.parse("forestry:crushed_ice"));
+		tanks.getTank(1).setFluid(FluidVolume.milliBuckets(ice, 1000));
+		engine.processEngineStep();
+		engine.processEngineStep();
+		h.assertTrue(Math.abs(15000 - burnTime(engine) - 1 / 1.2f) < 0.001f, "Crushed ice increases fuel efficiency");
+		tanks.getTank(3).setFluid(FluidVolume.milliBuckets(ice, 1));
+		float remaining = burnTime(engine);
+		abort(h, engine, engine::processEngineStep);
+		for (int i = 0; i < 3; i++) engine.processEngineStep();
+		h.assertTrue(tanks.getTank(3).isEmpty() && burnTime(engine) == remaining && engine.getEnergyManager().getEnergyStored() == 40
+			&& tanks.getTank(0).getFluidAmount() == FluidUnits.fromMilliBuckets(1000), "Running dry pauses the current batch without taking another bucket");
+		tanks.getTank(1).setFluid(FluidVolume.milliBuckets(Fluids.WATER, 1000));
+		abort(h, engine, engine::processEngineStep);
+		engine.processEngineStep();
+		h.assertTrue(remaining - burnTime(engine) == 1 && engine.getEnergyManager().getEnergyStored() == 80,
+			"Water after a dry gap must not retain the ice bonus");
+		h.succeed();
+	}
+
+	@GameTest public void combustionCoolantAndCircuitReload(GameTestHelper h) {
+		var engine = combustionEngine(h);
+		var circuits = IForestryApi.INSTANCE.getCircuitManager();
+		var circuit = circuits.getCircuit("forestry.engine.efficiency.1");
+		h.assertTrue(circuit != null, "Lapis engine efficiency circuit must be registered");
+		var board = ItemCircuitBoard.createCircuitboard(EnumCircuitBoardType.BASIC, circuits.getLayout(ForestryCircuitLayouts.ENGINE_UPGRADE),
+			new ICircuit[]{circuit});
+		engine.setSocket(0, board);
+		var tanks = engine.getTankManager();
+		var ice = BuiltInRegistries.FLUID.getValue(Identifier.parse("forestry:crushed_ice"));
+		tanks.getTank(1).setFluid(FluidVolume.milliBuckets(ice, 1000));
+		engine.processEngineStep();
+		var saved = engine.saveCustomOnly(h.getLevel().registryAccess());
+		saved.putInt("coolantTime", 0);
+		for (int i = 0; i < 2; i++) ValueIOUtil.readTag(saved, h.getLevel().registryAccess(), engine::loadCustomOnly);
+		abort(h, engine, engine::processEngineStep);
+		engine.processEngineStep();
+		h.assertTrue(ItemStack.matches(engine.getSocket(0), board) && Math.abs(15000 - burnTime(engine) - 1 / 1.3f) < 0.001f,
+			"Reloading twice must apply both circuit and ice bonuses exactly once");
+		tanks.getTank(3).setFluid(FluidVolume.milliBuckets(ice, 1));
+		tanks.getTank(1).setFluid(FluidVolume.milliBuckets(Fluids.WATER, 1000));
+		float remaining = burnTime(engine);
+		engine.processEngineStep();
+		h.assertTrue(Math.abs(remaining - burnTime(engine) - 1 / 1.1f) < 0.001f, "An immediate coolant change preserves the circuit bonus");
+		engine.setSocket(0, ItemStack.EMPTY);
+		remaining = burnTime(engine);
+		engine.processEngineStep();
+		h.assertTrue(remaining - burnTime(engine) == 1, "Removing the circuit restores the normal water burn rate");
 		h.succeed();
 	}
 

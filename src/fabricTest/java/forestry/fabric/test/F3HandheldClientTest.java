@@ -18,17 +18,18 @@ import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.item.enchantment.Enchantments;
 import org.lwjgl.glfw.GLFW;
 
+import java.util.List;
 import java.util.Properties;
 
 import static forestry.fabric.test.F1RegistrationTests.id;
 import static forestry.fabric.test.F1RegistrationTests.require;
+import static net.minecraft.world.InteractionHand.MAIN_HAND;
 import static net.minecraft.world.InteractionHand.OFF_HAND;
 
 @SuppressWarnings("UnstableApiUsage")
 public final class F3HandheldClientTest implements FabricClientGameTest {
 	@Override
 	public void runTest(ClientGameTestContext context) {
-		if (!FabricLoader.getInstance().isModLoaded("forestrymail")) return;
 		// Opt in only on local test setups that already have a developer-accepted server EULA.
 		if (Boolean.getBoolean("forestry.testHandheldDedicated")) {
 			runDedicated(context);
@@ -56,7 +57,20 @@ public final class F3HandheldClientTest implements FabricClientGameTest {
 		server.runCommand("fill -3 99 -3 3 99 3 minecraft:stone");
 		server.runCommand("fill -3 100 -3 3 104 3 minecraft:air");
 		server.runCommand("tp @p 0.5 100 0.5 0 0");
-		checkLetter(context, server);
+		// Control: the same key and slot must still swap an unrelated offhand stack.
+		open(context, server, "portable_analyzer", MAIN_HAND);
+		swapOverFirstSlot(context);
+		waitForSwap(context, server, true);
+		swapOverFirstSlot(context);
+		waitForSwap(context, server, false);
+		close(context, server);
+
+		for (String item : List.of("portable_analyzer", "miner_backpack", "apiarists_backpack", "soldering_iron")) {
+			open(context, server, item, OFF_HAND);
+			checkLocked(context, server, item);
+			close(context, server);
+		}
+		if (FabricLoader.getInstance().isModLoaded("forestrymail")) checkLetter(context, server);
 	}
 
 	private static void open(ClientGameTestContext context, TestServerContext server, String name, InteractionHand hand) {
@@ -65,6 +79,8 @@ public final class F3HandheldClientTest implements FabricClientGameTest {
 			var player = mc.getPlayerList().getPlayers().getFirst();
 			player.getInventory().clearContent();
 			player.setItemInHand(hand, new ItemStack(item));
+			if (hand == MAIN_HAND) player.setItemInHand(OFF_HAND, new ItemStack(Items.APPLE, 3));
+			else player.getInventory().setItem(10, new ItemStack(Items.STICK));
 			player.inventoryMenu.broadcastChanges();
 		});
 		context.waitFor(mc -> mc.player.getItemInHand(hand).is(item) && mc.gui.screen() == null);
@@ -87,6 +103,11 @@ public final class F3HandheldClientTest implements FabricClientGameTest {
 		});
 	}
 
+	private static void swapOverFirstSlot(ClientGameTestContext context) {
+		hover(context, 0);
+		context.getInput().pressKey(options -> options.keySwapOffhand);
+	}
+
 	private static void hover(ClientGameTestContext context, int index) {
 		var point = context.computeOnClient(mc -> {
 			var screen = (GuiForestry<?>) mc.gui.screen();
@@ -101,8 +122,39 @@ public final class F3HandheldClientTest implements FabricClientGameTest {
 		context.waitTicks(2);
 	}
 
+	private static boolean swapped(Player player, boolean inSlot) {
+		var slot = player.containerMenu.getSlot(0).getItem();
+		var apples = inSlot ? slot : player.getOffhandItem();
+		return apples.is(Items.APPLE) && apples.getCount() == 3 && (inSlot ? player.getOffhandItem() : slot).isEmpty();
+	}
+
+	private static void waitForSwap(ClientGameTestContext context, TestServerContext server, boolean inSlot) {
+		server.waitFor(mc -> swapped(mc.getPlayerList().getPlayers().getFirst(), inSlot), 60);
+		context.waitFor(mc -> swapped(mc.player, inSlot), 60);
+	}
+
+	private static void checkLocked(ClientGameTestContext context, TestServerContext server, String name) {
+		int window = context.computeOnClient(mc -> mc.player.containerMenu.containerId);
+		swapOverFirstSlot(context);
+		// Confirm that the server processed the preceding swap by waiting for a subsequent legal click.
+		clickSlots(context, 1, 2);
+		server.waitFor(mc -> mc.getPlayerList().getPlayers().getFirst().getInventory().getItem(11).is(Items.STICK), 80);
+		context.waitFor(mc -> mc.player.getInventory().getItem(11).is(Items.STICK), 80);
+		context.runOnClient(mc -> assertLocked(mc.player, window, name));
+		server.runOnServer(mc -> assertLocked(mc.getPlayerList().getPlayers().getFirst(), window, name));
+		context.takeScreenshot("offhand-" + name);
+		Forestry.LOGGER.info("FORESTRY_OFFHAND_LOCKED item={} menu={}", name, window);
+	}
+
+	private static void assertLocked(Player player, int window, String name) {
+		var menu = player.containerMenu;
+		require(menu.containerId == window && menu.getSlot(0).getItem().isEmpty()
+			&& player.getOffhandItem().is(BuiltInRegistries.ITEM.getValue(id(name))), "Offhand item moved: " + name);
+	}
+
 	private static void checkLetter(ClientGameTestContext context, TestServerContext server) {
 		open(context, server, "letter_empty_fresh", OFF_HAND);
+		checkLocked(context, server, "letter_empty_fresh");
 		server.runOnServer(mc -> {
 			var player = mc.getPlayerList().getPlayers().getFirst();
 			var tool = new ItemStack(Items.DIAMOND_PICKAXE);
