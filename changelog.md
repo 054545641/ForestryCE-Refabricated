@@ -1,3 +1,57 @@
+## Forestry 3.1.0
+
+### New Features
+
+- Add the Creative Portable Analyzer, which analyzes specimens without consuming Honey Drops.
+- Allow unanalyzed specimens to be inserted directly into any analysis page of the Creative Portable Analyzer.
+- Restore the Forester's Manual with optional Patchouli support on Fabric 26.2.
+- Add the `bog_earth_maturation_chance` server configuration option to control how quickly Bog Earth matures into Peat.
+- Allow resource packs to override individual bee species models using `assets/<namespace>/models/item/bees/<species>/<stage>.json`.
+- Support custom bee models for drones, princesses, queens, and larvae.
+- Add backpack diagnostics that identify broken item tags, missing entries, and their originating data packs.
+
+### Improvements
+
+- Give the Portable Analyzer a dark blue striped background and its creative counterpart a pink striped background.
+- Hide analyzer slot icons when their slots contain items.
+- Update analyzer hints automatically when specimens are inserted or removed.
+- Show bee specialty production requirements when hovering over the specialty heading in the Portable Analyzer.
+- Add item tooltips and JEI recipe and usage lookups for analyzer products and specialties.
+- Move Honey Drops, Honeydew, Experience Drops, and Magmatic Drops exclusively to the Apiculture creative tab.
+- Migrate Bumble bee models to the new resource pack format and deprecate `IClientRegistration.setCustomBeeModel`.
+- Improve recipe displays, fluid rendering, and farm illustrations in the Forester's Manual.
+- Allow the Forester's Manual to distinguish Carpenter recipes that produce the same item.
+- Improve the Smelter's progress indicator, JEI click areas, and alloying hints.
+- Update and expand Simplified Chinese translations across all Forestry modules.
+
+### Recipes and Balancing
+
+- Add a Moistener recipe that converts Dirt into Mud.
+- Add four Mud-based Bog Earth crafting recipes using Water Buckets, Cans, Wax Capsules, or Refractory Capsules.
+- Increase the Carpenter's sand-based Bog Earth yield from 8 to 12 and add a Mud-based recipe yielding 16.
+
+### Bug Fixes
+
+- Fix butterfly items displaying incorrect wing textures, particle textures, and inventory sizes.
+- Fix the Worktable failing to craft recipes with mixed ingredients, overlapping ingredient choices, or component-sensitive outputs.
+- Fix hive frames resetting production speed to 1× when the existing multiplier reaches or exceeds 10×.
+- Fix genetic decay modifiers from multiple hive frames failing to stack.
+- Fix Padauk and Kauri trees potentially freezing world generation when their branches cannot be placed.
+- Fix enchanted letter attachments disconnecting players during synchronization.
+- Prevent players from swapping out open offhand analyzers, backpacks, soldering irons, and letters.
+- Fix Combustion Engines consuming fuel when no usable coolant remains.
+- Fix Combustion Engines treating partial coolant amounts as full buckets and losing fractional cooling capacity.
+- Fix Combustion Engines applying incorrect fuel efficiency bonuses after coolant changes or world reloads.
+- Fix Bog Earth failing to recognize water in certain water-containing blocks.
+- Fix regular and fruit-bearing leaves dropping incorrect leaf blocks when harvested with Shears or Silk Touch.
+- Fix missing translations for leaf items without genetic data.
+
+### Testing and Maintenance
+
+- Expand Fabric GameTest coverage for crafting, machinery, genetics, rendering, and inventory persistence.
+- Add dedicated-server multiplayer regression and stress tests with up to six clients, covering concurrent interactions, reconnection, and simulated network instability.
+- Improve Fabric CI performance, dependency verification, and issue reporting for optional Forestry modules.
+
 ## Forestry 3.0.0-alpha10
 - Fix double slabs and stacked Rainbow and Refractory Candles dropping only one item
 - Fix the Smelter's outline and collision box when rotated
