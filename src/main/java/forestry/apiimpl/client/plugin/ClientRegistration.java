@@ -13,7 +13,7 @@ import java.util.IdentityHashMap;
 import java.util.Map;
 
 public class ClientRegistration implements IClientRegistration {
-	// ID -> (life stage -> bee model)
+	// life stage -> (species ID -> bee model)
 	private final IdentityHashMap<ILifeStage, Map<Identifier, Identifier>> beeModels = new IdentityHashMap<>();
 	// life stage -> bee model
 	private final IdentityHashMap<ILifeStage, Identifier> defaultBeeModels = new IdentityHashMap<>();
@@ -34,6 +34,7 @@ public class ClientRegistration implements IClientRegistration {
 	}
 
 	@Override
+	@Deprecated
 	public void setCustomBeeModel(Identifier speciesId, ILifeStage stage, Identifier model) {
 		this.beeModels.computeIfAbsent(stage, k -> new HashMap<>()).put(speciesId, model);
 	}

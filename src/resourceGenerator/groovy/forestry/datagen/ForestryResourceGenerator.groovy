@@ -242,7 +242,7 @@ final class ForestryResourceGenerator {
                 }
                 ['drone', 'princess', 'queen', 'larvae'].each { stage ->
                     copyResource("assets/forestry/models/item/bee_${stage}_default.json")
-                    if (stage != 'larvae') copyResource("assets/forestry/models/item/bee_${stage}_cube.json")
+                    if (stage != 'larvae') copyResource("assets/forestry/models/item/bees/vanilla/${stage}.json")
                 }
             }
             roots[owner].each { root -> fileTree(root).matching {
@@ -335,7 +335,11 @@ final class ForestryResourceGenerator {
                         // Deferred optional tag branches must not invalidate the entire active tag.
                         id.startsWith('#') ? [id: id, required: false] : value
                     }
-                    if (!values.isEmpty()) { writeJson(new File(target, path), [replace: json.replace ?: false, values: values]); tags++ }
+                    // Backpack diagnostics distinguish an explicitly empty filter from a missing definition.
+                    if (!values.isEmpty() || path.startsWith('data/forestry/tags/item/backpack/')) {
+                        writeJson(new File(target, path), [replace: json.replace ?: false, values: values])
+                        tags++
+                    }
                 } else {
                     if (owner == 'mail' && path ==~ /data\/forestry\/recipe\/stamp_.*\.json/) {
                         if (json.key?.Z instanceof Map && json.key.Z['neoforge:ingredient_type'] == 'neoforge:compound') {

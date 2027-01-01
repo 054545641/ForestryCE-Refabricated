@@ -5,6 +5,9 @@
   "name": "Forestry CE - Refabricated: Platform Regression Tests",
   "environment": "*",
   "entrypoints": {
+    "forestry:client": [
+      "forestry.fabric.test.F3BeeModelsClientTest"
+    ],
     "fabric-gametest": [
       "forestry.fabric.test.F3FermenterTests",
       "forestry.fabric.test.F3SolderingIronTests",
@@ -56,6 +59,8 @@
     "fabric-client-gametest": [
       "forestry.fabric.test.F3CreativeAnalyzerClientTest",
       "forestry.fabric.test.F3AnalyzerProductsClientTest",
+      "forestry.fabric.test.F3BeeModelsClientTest",
+      "forestry.fabric.test.F3BackpackTagsClientTest",
       "forestry.fabric.test.F3HandheldClientTest",
       "forestry.fabric.test.F3CombustionClientTest",
       "forestry.fabric.test.F3TerrainClientTest",

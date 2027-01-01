@@ -34,7 +34,9 @@ public final class ForestryClientInitialization {
         }
         var defaults = new IdentityHashMap<forestry.api.core.genetics.ILifeStage, net.minecraft.resources.Identifier>();
         for (var stage : forestry.api.apiculture.genetics.BeeLifeStage.values()) defaults.put(stage, registration.getDefaultBeeModel(stage));
-        api.setBeeManager(new BeeClientManager(defaults, new IdentityHashMap<>(registration.getBeeModels())));
+        var bees = new BeeClientManager(defaults, new IdentityHashMap<>(registration.getBeeModels()));
+        api.setBeeManager(bees);
+        bees.registeredModels().register();
         api.setTreeManager(new TreeClientManager(registration.getLeafSprites(), registration.getTints(), registration.getSaplingModels()));
         api.setButterflyManager(new ButterflyClientManager(registration.getButterflyTextures()));
         var analyzers = new IdentityHashMap<ISpeciesType<?, ?>, IAnalyzerPlugin<?, ?>>();

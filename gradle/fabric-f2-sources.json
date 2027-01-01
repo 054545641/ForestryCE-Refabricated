@@ -587,6 +587,7 @@
     "forestry/core/content/backpacks/BackpackResupplyHandler.java",
     "forestry/core/content/backpacks/BackpackTransfers.java",
     "forestry/core/content/backpacks/BackpacksFabric.java",
+    "forestry/core/content/backpacks/BrokenTag.java",
     "forestry/core/content/backpacks/PickupHandlerStorage.java",
     "forestry/core/content/backpacks/features/BackpackItems.java",
     "forestry/core/content/backpacks/features/BackpackMenuTypes.java",

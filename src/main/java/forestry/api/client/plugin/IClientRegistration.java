@@ -47,9 +47,12 @@ public interface IClientRegistration {
 	 * Registers a custom model for the given bee species when at the given life stage.
 	 *
 	 * @param speciesId The ID of the bee species to register a custom model for.
-	 * @param stage     The block model for the sapling.
+	 * @param stage     The bee life stage receiving the custom model.
 	 * @param model     The location of the item model for the bee species when at the given life stage.
+	 * @deprecated Supply an item model at {@code assets/<namespace>/models/item/bees/<species>/<stage>.json}.
+	 * Resource pack models take precedence over this registration.
 	 */
+	@Deprecated
 	void setCustomBeeModel(Identifier speciesId, ILifeStage stage, Identifier model);
 
 	/**

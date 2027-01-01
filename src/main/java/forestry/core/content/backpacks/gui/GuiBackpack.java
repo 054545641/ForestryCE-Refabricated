@@ -20,6 +20,7 @@ public class GuiBackpack extends GuiForestry<ContainerBackpack> {
 
 	@Override
 	protected void addLedgers() {
-
+		var errors = this.menu.getBrokenTags();
+		if (errors.total() > 0) this.ledgerManager.add(new BrokenTagsLedger(this.ledgerManager, errors));
 	}
 }

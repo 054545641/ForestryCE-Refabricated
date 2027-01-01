@@ -148,6 +148,7 @@
     "forestry/arboriculture/client/TreeClientManager.java",
     "forestry/core/content/analyzer/GuiAnalyzer.java",
     "forestry/core/content/analyzer/PortableAnalyzerScreen.java",
+    "forestry/core/content/backpacks/gui/BrokenTagsLedger.java",
     "forestry/core/content/backpacks/gui/GuiBackpack.java",
     "forestry/core/content/burnbarrel/GuiBurnBarrel.java",
     "forestry/core/content/energy/screen/BiogasEngineScreen.java",

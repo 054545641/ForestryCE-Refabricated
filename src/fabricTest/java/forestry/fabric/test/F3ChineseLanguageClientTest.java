@@ -44,6 +44,7 @@ public final class F3ChineseLanguageClientTest implements FabricClientGameTest {
 			});
 			Map.of(
 				"item.forestry.creative_portable_analyzer", "创造便携式分析仪",
+				"for.gui.broken_tags", "标签错误",
 				"block.forestry.smelter", "熔炼机",
 				"block.forestry.balsa_fireproof_slab", "抗燃轻木台阶",
 				"block.forestry.balsa_default_leaves_fruit", "结果的轻木树叶",

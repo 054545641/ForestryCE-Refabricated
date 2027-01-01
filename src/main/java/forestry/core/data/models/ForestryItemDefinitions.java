@@ -45,7 +45,7 @@ public final class ForestryItemDefinitions implements DataProvider {
 		if (MACHINES.contains(name)) {
 			model=typed("minecraft:special"); model.addProperty("base",id.withPrefix("item/").toString());
 			var special=typed("forestry:machine"); special.addProperty("kind",name); model.add("model",special);
-		} else if (List.of("drone_bee","princess_bee","queen_bee").contains(name)) {
+		} else if (List.of("drone_bee","princess_bee","queen_bee","larvae_bee").contains(name)) {
 			model=typed("forestry:bee_ge"); model.addProperty("stage",name.substring(0,name.indexOf('_')));
 		} else if (name.equals("tree_sapling")) model=typed("forestry:sapling_ge");
 		else if (name.equals("butterfly")) model=typed("forestry:butterfly_ge");

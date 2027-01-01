@@ -16,9 +16,11 @@ import java.util.List;
 public interface IBeeClientManager {
 	/**
 	 * Retrieves the model location used to display a bee of the given species and life stage.
-	 * To add a custom model for your bee, use {@link forestry.api.client.plugin.IClientRegistration#setCustomBeeModel}.
-	 * If no custom model is set for the species, then the default model for the given life stage will be used instead, which is set by
-	 * {@link forestry.api.client.plugin.IClientRegistration#setDefaultBeeModel}.
+	 * Resource packs can supply {@code assets/<namespace>/models/item/bees/<species>/<stage>.json}.
+	 * For example, {@code assets/forestry/models/item/bees/forest/drone.json} overrides drones of
+	 * {@code forestry:forest}. The other stages are {@code princess}, {@code queen} and {@code larvae}.
+	 * Missing models fall back to {@link forestry.api.client.plugin.IClientRegistration#setCustomBeeModel}
+	 * and then to {@link forestry.api.client.plugin.IClientRegistration#setDefaultBeeModel}.
 	 *
 	 * @param stage     The life stage to retrieve the bee model for.
 	 * @param speciesId The id of the bee species to retrieve the model for.
@@ -37,9 +39,8 @@ public interface IBeeClientManager {
 
 	/**
 	 * Retrieves every distinct model location used to display bees with the given life stage, including the
-	 * default model and all custom models registered for that stage. Unlike {@link #getModelLocation}, this does
-	 * not require knowledge of the (possibly datapack-driven) species list, since it is derived entirely from the
-	 * models registered by {@link forestry.api.client.plugin.IClientRegistration}.
+	 * default, registered custom models and all active resource pack models. This is independent of the
+	 * species loaded by the current server.
 	 *
 	 * @param stage The life stage to retrieve bee model locations for.
 	 * @return All distinct model locations for the given life stage. (Ex. all drone models)

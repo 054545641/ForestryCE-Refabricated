@@ -13,6 +13,7 @@ import forestry.core.platform.item.ITintedItem;
 import forestry.core.platform.tile.TileUtil;
 import forestry.core.platform.util.NetworkUtil;
 import forestry.core.content.backpacks.BackpackMode;
+import forestry.core.content.backpacks.BackpackFilter;
 import forestry.core.content.backpacks.gui.ContainerBackpack;
 import forestry.core.content.backpacks.inventory.BackpackInventory;
 import net.minecraft.ChatFormatting;
@@ -72,6 +73,9 @@ public class BackpackItem extends WithScreenItem implements ITintedItem {
 	protected void writeContainerData(ServerPlayer player, ItemStack stack, InteractionHand hand, RegistryFriendlyByteBuf buffer) {
 		writeParentIdentity(stack, hand, buffer);
         NetworkUtil.writeEnum(buffer, this.type == EnumBackpackType.WOVEN ? ContainerBackpack.Size.T2 : ContainerBackpack.Size.DEFAULT);
+		if (this.definition.getFilter() instanceof BackpackFilter filter) {
+			filter.getBrokenTags(player.level().getServer().getResourceManager()).write(buffer);
+		}
 	}
 
 	@Override
