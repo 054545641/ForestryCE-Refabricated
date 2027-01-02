@@ -32,6 +32,8 @@
 
 ### Bug Fixes
 
+- Restore automatic delivery of the Forester's Manual when players first join a world.
+- Give returning players who completed the Forestry root advancement a one-time replacement if they have no manual in their inventory or Ender Chest.
 - Fix butterfly items displaying incorrect wing textures, particle textures, and inventory sizes.
 - Fix the Worktable failing to craft recipes with mixed ingredients, overlapping ingredient choices, or component-sensitive outputs.
 - Fix hive frames resetting production speed to 1× when the existing multiplier reaches or exceeds 10×.
@@ -48,7 +50,7 @@
 
 ### Testing and Maintenance
 
-- Expand Fabric GameTest coverage for crafting, machinery, genetics, rendering, and inventory persistence.
+- Expand Fabric GameTest coverage for crafting, machinery, genetics, rendering, inventory persistence, and delivery of the Forester's Manual.
 - Add dedicated-server multiplayer regression and stress tests with up to six clients, covering concurrent interactions, reconnection, and simulated network instability.
 - Improve Fabric CI performance, dependency verification, and issue reporting for optional Forestry modules.
 
