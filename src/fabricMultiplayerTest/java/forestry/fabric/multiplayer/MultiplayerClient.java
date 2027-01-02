@@ -36,6 +36,10 @@ public final class MultiplayerClient extends MultiplayerProbe implements ClientM
 		checkEnvironment();
 		check(ROLES.contains(ROLE), "Unknown client " + ROLE);
 		awaitConnection();
+		if (REJOIN) {
+			await("receive manual before setup", () -> client.player.getInventory().countItem(item("foresters_manual")) > 0);
+			act("check manual", () -> verifyManual(client.player, 1));
+		}
 		signal("joined");
 		if (FEATURES) {
 			features();
@@ -44,6 +48,7 @@ public final class MultiplayerClient extends MultiplayerProbe implements ClientM
 		}
 		awaitServer("finished");
 		delay(10);
+		if (REJOIN) act("no manual after reconnect", () -> verifyManual(client.player, 0));
 		if (!FEATURES) act("local inventory", () -> verifyInventory(ROLE, client.player));
 		delay(ROLES.indexOf(ROLE) * 10 + 1);
 		disconnect();

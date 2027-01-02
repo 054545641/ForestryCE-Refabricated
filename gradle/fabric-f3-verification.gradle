@@ -82,6 +82,19 @@ tasks.register('checkFabricF3') {
                 }
                 if (owner != 'main' && metadata.depends.forestry != project.version.toString()) throw new GradleException("Extension must depend on exact core version: ${modId}")
                 if (metadata.depends.keySet().any { it in ['jade', 'jei', 'patchouli', 'kubejs', 'rhino', 'curios', 'techreborn', 'reborncore'] }) throw new GradleException("Optional mod became required: ${modId}")
+                if (owner == 'main') {
+                    def readResource = { String path ->
+                        def entry = zip.getEntry(path)
+                        if (entry == null) throw new GradleException("Missing advancement resource: ${path}")
+                        parser.parse(zip.getInputStream(entry))
+                    }
+                    def root = readResource('data/forestry/advancement/root.json')
+                    def guide = readResource('data/forestry/loot_table/grant_guide.json')
+                    if (root.rewards?.loot != ['forestry:grant_guide'] || guide.pools?.size() != 1 ||
+                        guide.pools[0].rolls != 1 || guide.pools[0].entries*.name != ['forestry:foresters_manual']) {
+                        throw new GradleException('The Forestry root advancement must award one Forester’s Manual')
+                    }
+                }
                 // Each extension supplies its own pages. A core-only installation must not reference absent items.
                 def resourceRoot = file("src/${owner}/resources")
                 fileTree(resourceRoot).matching { include 'data/forestry/patchouli_books/**', 'assets/forestry/patchouli_books/**' }.files.each { source ->

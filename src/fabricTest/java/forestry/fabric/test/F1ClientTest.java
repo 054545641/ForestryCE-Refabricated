@@ -55,7 +55,6 @@ public final class F1ClientTest implements FabricClientGameTest {
             world.getServer().runCommand("setblock 0 100 3 forestry:apatite_ore");
             world.getServer().runCommand("tp @p 0.5 100 0.5 0 15");
             world.getServer().runCommand("give @p forestry:apatite");
-            world.getServer().runCommand("give @p forestry:foresters_manual");
             if (net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("forestrymail")) world.getServer().runCommand("give @p forestry:stamp_1n");
             world.getConnection().waitForChunksRender();
             context.getInput().lookAt(new BlockPos(0, 100, 3));

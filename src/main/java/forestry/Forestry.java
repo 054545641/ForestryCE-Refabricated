@@ -19,6 +19,7 @@ public final class Forestry implements ModInitializer {
             registries.lookup(net.minecraft.core.registries.Registries.BIOME).ifPresent(biomes ->
                 ((forestry.core.engine.climate.ForestryClimateManager) forestry.api.IForestryApi.INSTANCE.getClimateManager()).onBiomesReloaded(biomes, clientSide)));
         ForestryModuleManager.INSTANCE.init();
+        forestry.core.manual.ManualGrantMigration.initialize();
         if (ModUtil.isModLoaded("patchouli")) PatchouliCompat.init();
         forestry.core.platform.commands.ForestryFabricCommands.initialize();
         forestry.core.platform.fluids.ForestryFluidAttributes.initialize();

@@ -1,5 +1,6 @@
 """Exercise frozen release JARs in non-development Fabric instances on localhost."""
 import argparse
+from datetime import datetime
 import hashlib
 import json
 import os
@@ -40,6 +41,7 @@ class Scenario(NamedTuple):
     burst_rate: float = 0
     burst_length: int = 0
     features: bool = False
+    legacy_manual: bool = False
 
 
 MULTIPLAYER = {
@@ -48,7 +50,7 @@ MULTIPLAYER = {
     "jitter": Scenario((2,), 75, jitter_ms=35),
     "burst": Scenario((2,), 60, burst_rate=.04, burst_length=4),
     "pair": Scenario((2,), 50),
-    "rejoin": Scenario((2,), 120, rejoin=True),
+    "rejoin": Scenario((2,), 120, rejoin=True, legacy_manual=True),
     "features": Scenario((2,), 90, rejoin=True, jitter_ms=15, features=True),
 }
 
@@ -197,6 +199,10 @@ def instance(manifest, parent, side, mask, optional):
     return game
 
 
+def offline_uuid(player):
+    return uuid.UUID(bytes=hashlib.md5(f"OfflinePlayer:{player}".encode()).digest(), version=3)
+
+
 def launch(manifest, side, game, mask, *, player="ForestryF3", port=None, extra_jvm=(), size=(1280, 720)):
     arguments = [str(JAVA), "-Xmx2G", "-Dfabric.development=false", "--enable-native-access=ALL-UNNAMED", "--sun-misc-unsafe-memory-access=allow",
                  *extra_jvm, "-cp", os.pathsep.join(manifest[f"{side}_classpath"])]
@@ -208,7 +214,7 @@ def launch(manifest, side, game, mask, *, player="ForestryF3", port=None, extra_
                       f"-Dorg.lwjgl.system.SharedLibraryExtractPath={game / 'natives/lwjgl'}", f"-Djna.tmpdir={game / 'natives/jna'}",
                       "net.fabricmc.loader.impl.launch.knot.KnotClient", "--version", manifest["version"], "--gameDir", str(game),
                       "--assetsDir", str(CACHE / "fabric-loom/assets"), "--assetIndex", manifest["asset_index"], "--username", player,
-                      "--uuid", str(uuid.UUID(bytes=hashlib.md5(f"OfflinePlayer:{player}".encode()).digest(), version=3)), "--accessToken", "0",
+                      "--uuid", str(offline_uuid(player)), "--accessToken", "0",
                       "--userType", "legacy", "--quickPlayMultiplayer", f"127.0.0.1:{port or PORT}",
                       "--width", str(size[0]), "--height", str(size[1])]
         if extra_jvm:
@@ -401,6 +407,16 @@ def multiplayer_case(args, scenario, count, rounds, root, runtime, jars, optiona
                 "soundCategory_master:0.0\nenableVsync:false\nfullscreen:false\n", encoding="utf-8")
     game = root / "server"
     shutil.copy2(args.eula_from, game / "eula.txt")
+    advancements = game / "mp-world/players/advancements"
+    if scenario.legacy_manual:
+        # Before the fix, B earned the root advancement but its loot table was absent.
+        # Leave inventory and mod data empty. A enters the same world as a new player.
+        advancements.mkdir(parents=True)
+        earned = datetime.fromisoformat("2026-12-31T12:00:00+00:00")
+        date_format = "%Y-%m-%d %H:%M:%S %z"
+        legacy = {"forestry:root": {"criteria": {"used_forestry": earned.strftime(date_format)}, "done": True},
+                  "DataVersion": 4903}
+        (advancements / f"{offline_uuid(PLAYERS['B'])}.json").write_text(json.dumps(legacy), encoding="utf-8")
     if scenario.features:
         config = game / "mp-world/serverconfig/forestry-server.json"
         config.parent.mkdir(parents=True)
@@ -446,6 +462,17 @@ def multiplayer_case(args, scenario, count, rounds, root, runtime, jars, optiona
         check_log(root / role / "console.log")
     report = root / "verification.log"
     with report.open("w", encoding="utf-8") as out:
+        if reconnect:
+            for role in players:
+                path = advancements / f"{offline_uuid(PLAYERS[role])}.json"
+                progress = json.loads(path.read_text(encoding="utf-8"))["forestry:root"]
+                if not progress["done"]:
+                    raise AssertionError(f"Missing root advancement for {role}")
+                legacy_player = scenario.legacy_manual and role == "B"
+                if legacy_player and datetime.strptime(progress["criteria"]["used_forestry"], date_format) != earned:
+                    raise AssertionError("Legacy root advancement was replaced instead of preserved")
+                print(f"Manual {role}: {'legacy' if legacy_player else 'new'} root={progress['criteria']['used_forestry']}",
+                      file=out, flush=True)
         verification = subprocess.run(
             [str(JAVA), "-cp", os.pathsep.join([str(probe), *runtime["client_classpath"]]),
              "forestry.fabric.multiplayer.MultiplayerVerification", str(root), str(count), str(reconnect).lower(), str(rounds),

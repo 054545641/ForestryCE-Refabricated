@@ -194,6 +194,7 @@ final class ForestryResourceGenerator {
                 writeJson(new File(target, 'data/forestry/tags/fluid/entity_movement.json'), [values:
                     ['ethanol', 'biomass', 'liquid_glass', 'honey', 'crushed_ice', 'fruit_juice', 'seed_oil', 'short_mead', 'wax', 'experience']
                         .collectMany { ['forestry:' + it, 'forestry:' + it + '_flowing'] }])
+                copyResource('data/forestry/loot_table/grant_guide.json')
                 roots.main.each { root -> fileTree(root).matching {
                     include 'data/forestry/worldgen/**', 'data/forestry/structure/**', 'data/forestry/loot_table/chests/**', 'data/forestry/loot_table/gameplay/**', 'data/forestry/trade_set/**', 'data/forestry/villager_trade/**', 'data/**/tags/villager_trade/**', 'data/**/tags/worldgen/**', 'data/**/tags/point_of_interest_type/**', 'data/forestry/advancement/**'
                 }.files.each { input ->

@@ -13,6 +13,7 @@
       "forestry.fabric.test.F3SolderingIronTests",
       "forestry.fabric.test.F3WorldTests",
       "forestry.fabric.test.F1RegistrationTests",
+      "forestry.core.manual.ManualGrantMigrationTests",
       "forestry.modules.FabricModuleOrderTests",
       "forestry.fabric.test.F2TransferTests",
       "forestry.fabric.test.F2PlatformTests",

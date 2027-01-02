@@ -32,12 +32,15 @@ public final class MultiplayerServer extends MultiplayerProbe implements Dedicat
 		checkEnvironment();
 		check(ROLE.equals("S"), "Expected server role");
 		awaitClients("joined");
-		await("players online", () -> allPlayers(player -> true));
+		// Wait for the location trigger before preparePlatform clears the starting inventories.
+		await("players online with manuals", () -> allPlayers(player -> player.getInventory().countItem(item("foresters_manual")) > 0));
+		if (REJOIN) act("check initial manuals", () -> ROLES.forEach(role -> verifyManual(player(role), 1)));
 		if (FEATURES) {
 			FeatureServer.queue(this);
 		} else {
 			stations();
 		}
+		if (REJOIN) act("no manuals after reconnect", () -> ROLES.forEach(role -> verifyManual(player(role), 0)));
 		signal("finished");
 		awaitClients("pass");
 		await("players disconnected", () -> server.getPlayerList().getPlayers().isEmpty());

@@ -26,6 +26,7 @@
     "forestry/apiculture/particles/BeeTargetEntityParticle.java",
     "forestry/apiculture/particles/SnowParticle.java",
     "forestry/arboriculture/client/SignEditorTexture.java",
+    "forestry/core/manual/ManualGrantMigration.java",
     "forestry/core/platform/recipes/ExactComponentIngredient.java",
     "forestry/core/platform/mixin/VillagerGiftMixin.java",
     "forestry/core/platform/mixin/CreativeTabParametersMixin.java",

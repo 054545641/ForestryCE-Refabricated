@@ -268,6 +268,12 @@ abstract class MultiplayerProbe {
 			&& exact(menu.getSlot(CraftingMenu.RESULT_SLOT).getItem(), CoreTerrain.BOG_EARTH.item(), maker && !made ? 9 : 0);
 	}
 
+	static void verifyManual(Player player, int expected) {
+		int count = player.getInventory().countItem(item("foresters_manual"));
+		check(count == expected, "Expected " + expected + " manuals, got " + count + " " + state(player));
+		log("MANUAL " + player.getGameProfile().name() + " count=" + count);
+	}
+
 	static void verifyInventory(String role, Player player) {
 		var inventory = player.getInventory();
 		int batches = crafts(role) ? 1 : 0;
